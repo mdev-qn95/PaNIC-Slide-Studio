@@ -356,6 +356,15 @@ function layer(o) {
   gl.uniform3fv(L.uBorderColor, o.color || [1, 1, 1]);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
+// A slide photo: remembers its frame's inner aspect (the editor previews the same crop) and applies the
+// viewer's own zoom/pan (photo.adj, set in the "Chỉnh ảnh" dialog) in place of the automatic Ken Burns.
+const boxAR = []; // boxAR[slide][j] = inner width / height of photo j's frame
+function photoLayer(si, j, kk, o) {
+  const b = o.border || 0, a = photoAt(plan[si].photos[j])?.adj;
+  (boxAR[si] ||= [])[j] = (o.w - 2 * b) / (o.h - 2 * b);
+  if (a) Object.assign(o, { zoom: a.z * (1 + .04 * kk), pan: [a.x, a.y] });
+  layer(o);
+}
 const bgLayer = (e, k) => layer({ tex: e.tex, iw: e.w, ih: e.h, cx: W / 2, cy: H / 2, w: W + 4, h: H + 4, zoom: 1.1 + .08 * k, lod: 5, dim: .45 });
 
 // How a collage frame flies in (q = entrance progress 0..1).
@@ -383,7 +392,7 @@ function drawCover(e, st, lt, kk, unit) {
   const L0 = coverBox = coverLayout(e.w, e.h), q = easeOut(clamp(lt / 1.6));
   bgLayer(e, kk);
   const b = (fr.border || 0) * unit * (cv.frame === 'thin' ? 2.6 : 1.4);
-  layer({ tex: e.tex, iw: e.w, ih: e.h, cx: L0.cx, cy: L0.cy + (1 - q) * 30 * unit, w: L0.pw + 2 * b, h: L0.ph + 2 * b,
+  photoLayer(0, 0, kk, { tex: e.tex, iw: e.w, ih: e.h, cx: L0.cx, cy: L0.cy + (1 - q) * 30 * unit, w: L0.pw + 2 * b, h: L0.ph + 2 * b,
     border: b, radius: fr.radius * unit, shadow: fr.shadow * unit * 1.6, edge: fr.edge, color: cv.mat,
     rot: cv.tilt * q, scale: .93 + .07 * q, alpha: clamp(lt / .9), zoom: 1 + .07 * kk, pan: [.12 * kk, -.08 * kk],
     shine: st.shine ? clamp((lt - 2.2) / 1.3) : -1 });
@@ -399,12 +408,12 @@ function drawSlide(si, lt, k) {
   if (s.photos.length === 1) {
     const e = ph[0], sp = slideParams(s.photos[0] + (s.repeat ? si * 97 : 0)), r = (e.w / e.h) / (W / H);
     if (r > .72 && r < 1.4) {
-      layer({ tex: e.tex, iw: e.w, ih: e.h, cx: W / 2, cy: H / 2, w: W + 4, h: H + 4,
+      photoLayer(si, 0, kk, { tex: e.tex, iw: e.w, ih: e.h, cx: W / 2, cy: H / 2, w: W + 4, h: H + 4,
         zoom: sp.zin ? 1 + .16 * kk : 1.16 - .16 * kk, pan: lerp2(sp.from, sp.to, kk) });
     } else { // aspect too different to crop: framed photo on a blurred copy of itself
       bgLayer(e, kk);
       const fit = Math.min(W * .86 / e.w, H * .86 / e.h), b = frameLook.border * .6;
-      layer({ ...frameLook, tex: e.tex, iw: e.w, ih: e.h, cx: W / 2, cy: H / 2, w: e.w * fit + 2 * b, h: e.h * fit + 2 * b,
+      photoLayer(si, 0, kk, { ...frameLook, tex: e.tex, iw: e.w, ih: e.h, cx: W / 2, cy: H / 2, w: e.w * fit + 2 * b, h: e.h * fit + 2 * b,
         border: b, shadow: frameLook.shadow * 1.4, scale: sp.zin ? 1 + .05 * kk : 1.05 - .05 * kk });
     }
     return;
@@ -419,7 +428,7 @@ function drawSlide(si, lt, k) {
   rects.forEach(([x, y, w, h], j) => {
     const e = ph[j], sp = slideParams(s.photos[j] + (s.repeat ? si * 97 : 0));
     const a = frameAnim(st.frameAnim, clamp((lt - .3 - j * .18) / .9), sp.tilt, lt, j);
-    layer({ ...frameLook, tex: e.tex, iw: e.w, ih: e.h, cx: (x + w / 2) * W, cy: (y + h / 2) * H + a.dy * unit, w: w * W, h: h * H,
+    photoLayer(si, j, kk, { ...frameLook, tex: e.tex, iw: e.w, ih: e.h, cx: (x + w / 2) * W, cy: (y + h / 2) * H + a.dy * unit, w: w * W, h: h * H,
       rot: a.rot, scale: a.scale, alpha: a.alpha, zoom: 1.04 + .08 * kk, pan: lerp2(sp.from, sp.to, kk).map(v => v * .5),
       shine: st.shine ? clamp((lt - 1.5 - j * .15) / 1.1) : -1 });
   });

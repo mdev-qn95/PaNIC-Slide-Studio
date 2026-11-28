@@ -397,6 +397,69 @@ $('#vttDownload').onclick = () => {
   toast(`Lưu file vào media/${opts.style}/lyrics.vtt để làm phụ đề mặc định của chủ đề.`, 'info', 8000);
 };
 
+// ---------- Photo editor: zoom/drag the crop of each photo on the paused slide, or swap the photo ----------
+// photo.adj = { z: zoom >= 1, x, y: pan in -1..1 } uses the same mapping as the layer shader (uZoom, uPan).
+const photoDlg = $('#photoDlg');
+let peURLs = [], peTarget = null;
+const PE_MAX_ZOOM = 3;
+function openPhotoEditor() {
+  if (!plan.length) return toast('Hãy thêm ảnh trước.', 'warn');
+  pause();
+  const si = currentSlide, box = $('#photoEdits');
+  peURLs.forEach(URL.revokeObjectURL); peURLs = [];
+  box.innerHTML = '';
+  $('#photoDlgTitle').textContent = `Chỉnh ảnh slide ${si + 1}`;
+  plan[si].photos.forEach((pid, j) => {
+    const p = photoAt(pid), url = URL.createObjectURL(p.file); peURLs.push(url);
+    const item = document.createElement('div'); item.className = 'pe-item';
+    item.innerHTML = `<div class="pe-box"><img alt=""></div>
+      <div class="pe-row"><input type="range" class="range" min="1" max="${PE_MAX_ZOOM}" step="0.01" aria-label="Phóng to ảnh ${j + 1}"></div>
+      <div class="pe-row"><button class="btn btn-soft" data-act="swap"><svg class="ico"><use href="#i-upload"/></svg>Đổi ảnh</button>
+      <button class="btn btn-ghost" data-act="reset"><svg class="ico"><use href="#i-undo"/></svg>Tự động</button></div>`;
+    const frame = item.querySelector('.pe-box'), img = item.querySelector('img'), zoom = item.querySelector('.range');
+    const a = () => p.adj || { z: 1, x: 0, y: 0 };
+    const place = () => { // cover-fit, then zoom, then pan: the CSS twin of the shader
+      const bw = frame.clientWidth, bh = frame.clientHeight, iw = img.naturalWidth, ih = img.naturalHeight, { z, x, y } = a();
+      if (!iw || !bw) return;
+      const sc = Math.max(bw / iw, bh / ih) * z, dw = iw * sc, dh = ih * sc;
+      Object.assign(img.style, { width: dw + 'px', height: dh + 'px', left: -(dw - bw) / 2 * (1 + x) + 'px', top: -(dh - bh) / 2 * (1 + y) + 'px' });
+      zoom.value = z;
+    };
+    const set = v => { p.adj = { ...a(), ...v }; p.adj.z = clamp(p.adj.z, 1, PE_MAX_ZOOM); p.adj.x = clamp(p.adj.x, -1, 1); p.adj.y = clamp(p.adj.y, -1, 1); place(); dirty = true; };
+    img.onload = () => { frame.style.setProperty('--ar', boxAR[si]?.[j] || img.naturalWidth / img.naturalHeight); requestAnimationFrame(place); };
+    img.src = url;
+    zoom.oninput = () => set({ z: +zoom.value });
+    frame.onwheel = e => { e.preventDefault(); set({ z: a().z * Math.exp(-e.deltaY * .0015) }); };
+    let drag = null;
+    frame.onpointerdown = e => { frame.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; };
+    frame.onpointerup = frame.onpointercancel = () => { drag = null; };
+    frame.onpointermove = e => {
+      if (!drag) return;
+      const ox = img.offsetWidth - frame.clientWidth, oy = img.offsetHeight - frame.clientHeight, c = a();
+      set({ x: ox > 0 ? c.x - (e.clientX - drag.x) * 2 / ox : c.x, y: oy > 0 ? c.y - (e.clientY - drag.y) * 2 / oy : c.y });
+      drag = { x: e.clientX, y: e.clientY };
+    };
+    item.querySelector('[data-act=reset]').onclick = () => { delete p.adj; place(); dirty = true; };
+    item.querySelector('[data-act=swap]').onclick = () => { peTarget = pid; $('#replaceInput').click(); };
+    box.append(item);
+  });
+  if (!photoDlg.open) photoDlg.showModal();
+}
+function replacePhoto(pid, file) {
+  if (pid === 'cover') setCover(file);
+  else { // keep the old name and date so sorting leaves the photo on the same slide
+    const p = photos[pid];
+    p.file = new File([file], p.file.name, { type: file.type, lastModified: p.file.lastModified });
+    delete p.adj; evict(Infinity, -1); renderCover();
+  }
+  dirty = true;
+  // the plan is unchanged, so the editor reopens on the same slide once the new photo is decoded
+  Promise.all(plan[currentSlide].photos.map(j => ensure(j).promise)).then(openPhotoEditor);
+}
+$('#editBtn').onclick = openPhotoEditor;
+$('#replaceInput').onchange = e => { const f = e.target.files[0]; if (f && isImage(f) && peTarget !== null) replacePhoto(peTarget, f); e.target.value = ''; };
+photoDlg.addEventListener('close', () => { peURLs.forEach(URL.revokeObjectURL); peURLs = []; });
+
 // ---------- Captions & transitions lists ----------
 function renderCaptions() {
   const list = themeCaptions(opts.style);
@@ -610,7 +673,7 @@ addEventListener('dragover', e => { e.preventDefault(); document.body.classList.
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
 addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); addFiles(e.dataTransfer.files); });
 addEventListener('keydown', e => {
-  if (e.target.matches('input, select, textarea') || recorder || dlg.open) return;
+  if (e.target.matches('input, select, textarea') || recorder || dlg.open || photoDlg.open) return;
   if (e.code === 'Space') { e.preventDefault(); playing ? pause() : play(); }
   if (e.key === 'f') $('#fsBtn').click();
 });
