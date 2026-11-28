@@ -397,10 +397,12 @@ $('#vttDownload').onclick = () => {
   toast(`Lưu file vào media/${opts.style}/lyrics.vtt để làm phụ đề mặc định của chủ đề.`, 'info', 8000);
 };
 
-// ---------- Timeline: one tile per slide, click to jump there (paused, ready to edit) ----------
-// Thumbnails are made one at a time and only for tiles scrolled into view: decoding hundreds at once made the page lag.
-const tl = $('#timeline'), thumbQ = [];
-let thumbBusy = false, tlShown = -1;
+// ---------- Timeline dock: a time ruler, one clip per slide (width = its duration), the music track and a playhead ----------
+// Click a clip to jump there (paused, ready to edit); click or drag on the ruler to scrub.
+// Thumbnails are made one at a time and only for clips scrolled into view: decoding hundreds at once made the page lag.
+const tlScroll = $('#tlScroll'), tlContent = $('#tlContent'), tl = $('#timeline'), tlRuler = $('#tlRuler'), tlAudio = $('#tlAudio'), tlHead = $('#tlHead');
+const tlZoom = $('#tlZoom'), thumbQ = [];
+let thumbBusy = false, tlShown = -1, pps = 20, tlZoomTouched = false; // pps = timeline pixels per second
 function thumbOf(p) { return p.thumb ??= new Promise(res => { thumbQ.push([p, res]); pumpThumbs(); }); }
 async function pumpThumbs() {
   if (thumbBusy) return;
@@ -423,37 +425,63 @@ const tlSeen = new IntersectionObserver(es => es.forEach(e => {
     const p = photoAt(img.dataset.pid === 'cover' ? 'cover' : +img.dataset.pid);
     if (p) thumbOf(p).then(u => { if (u) img.src = u; });
   }
-}), { root: tl, rootMargin: '0px 300px' });
+}), { root: tlScroll, rootMargin: '0px 400px' });
+// zoom 0..100 = whole video fits the dock .. 32x closer; until the viewer touches it, aim for ~110 px per regular slide
+const fitPps = total => Math.max(.5, (tlScroll.clientWidth - 32) / Math.max(1, total));
 function renderTimeline() {
   tlSeen.disconnect();
-  tl.hidden = !plan.length;
-  tl.innerHTML = plan.map((s, i) => `<button class="tl-item" data-si="${i}" aria-label="Đến slide ${i + 1}">
+  const tm = times(), fit = fitPps(tm.total);
+  if (!tlZoomTouched) tlZoom.value = clamp(20 * Math.log2(110 / (tm.D * fit)), 0, 100);
+  pps = fit * 2 ** (tlZoom.value / 20);
+  tlContent.style.width = tm.total * pps + 32 + 'px';
+  $('#tlEmpty').hidden = plan.length > 0;
+  tl.innerHTML = plan.map((s, i) => `<button class="tl-item" data-si="${i}" style="left:${tm.starts[i] * pps}px;width:${Math.max(6, tm.durs[i] * pps - 3)}px" title="Slide ${i + 1} · ${tm.durs[i].toFixed(1)} giây" aria-label="Đến slide ${i + 1}">
     <span class="tl-ph">${s.photos.map(j => `<img alt="" data-pid="${j}">`).join('')}</span><small>${s.cover ? 'Bìa' : i + 1}</small></button>`).join('');
   tl.querySelectorAll('.tl-item').forEach(el => tlSeen.observe(el));
-  tlShown = -1; markTimeline();
+  const step = [1, 2, 5, 10, 15, 30, 60, 120, 300].find(x => x * pps >= 70) || 600;
+  tlRuler.style.setProperty('--minor', step * pps / 5 + 'px');
+  let r = '';
+  for (let t = 0; t <= tm.total + 1e-6 && plan.length; t += step) r += `<span style="left:${t * pps}px">${fmt(t)}</span>`;
+  tlRuler.innerHTML = r;
+  const plays = music && musicDur && plan.length ? Math.ceil(tm.total / musicDur - 1e-6) : 0; // the song loops when the video is longer
+  tlAudio.innerHTML = Array.from({ length: plays }, (_, k) => `<div class="tl-aclip" style="left:${k * musicDur * pps}px;width:${Math.max(4, Math.min(musicDur, tm.total - k * musicDur) * pps - 3)}px">
+    <svg class="ico"><use href="#i-music"/></svg><span>${esc(music.name)}</span></div>`).join('');
+  tlShown = -1; markTimeline(); placeHead();
 }
-function markTimeline() { // highlight the slide on screen and keep it scrolled into view
+function markTimeline() { // highlight the clip on screen
   if (tlShown === currentSlide) return;
   tl.querySelector('.is-on')?.classList.remove('is-on');
-  const it = tl.children[currentSlide];
+  tl.children[currentSlide]?.classList.add('is-on');
   tlShown = currentSlide;
-  if (!it) return;
-  it.classList.add('is-on');
-  if (it.offsetLeft < tl.scrollLeft || it.offsetLeft + it.offsetWidth > tl.scrollLeft + tl.clientWidth)
-    tl.scrollTo({ left: it.offsetLeft - (tl.clientWidth - it.offsetWidth) / 2, behavior: 'smooth' });
+}
+function placeHead() { // move the playhead and keep it in view
+  const x = elapsed * pps;
+  tlHead.style.transform = `translateX(${x}px)`;
+  if (x < tlScroll.scrollLeft + 16 || x > tlScroll.scrollLeft + tlScroll.clientWidth - 48) tlScroll.scrollLeft = x - (playing ? 48 : tlScroll.clientWidth / 3);
 }
 function gotoSlide(si) { // land after the entrance animation, before the next transition
   const tm = times();
   pause(); seek(tm.starts[si] + clamp(2.5 - tm.T, 0, Math.max(0, tm.durs[si] - tm.T - .05)));
 }
-tl.onclick = e => { const it = e.target.closest('.tl-item'); if (it && !recorder) gotoSlide(+it.dataset.si); };
+const tAt = e => (e.clientX - tlContent.getBoundingClientRect().left) / pps;
+tl.onclick = e => { const it = e.target.closest('.tl-item'); if (it && !busy()) gotoSlide(+it.dataset.si); };
+tlRuler.onpointerdown = e => { if (busy() || !plan.length) return; tlRuler.setPointerCapture(e.pointerId); seek(tAt(e)); };
+tlRuler.onpointermove = e => { if (tlRuler.hasPointerCapture(e.pointerId)) seek(tAt(e)); };
+tlAudio.onclick = e => { if (!busy() && plan.length) seek(tAt(e)); };
+tlZoom.oninput = () => { tlZoomTouched = true; const t = elapsed; renderTimeline(); tlScroll.scrollLeft = t * pps - tlScroll.clientWidth / 2; };
+tlScroll.addEventListener('wheel', e => { // ctrl + wheel zooms like other editors; plain vertical wheel scrolls sideways
+  if (e.ctrlKey) { e.preventDefault(); tlZoom.value = clamp(+tlZoom.value - Math.sign(e.deltaY) * 6, 0, 100); tlZoom.oninput(); }
+  else if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) { e.preventDefault(); tlScroll.scrollLeft += e.deltaY; }
+}, { passive: false });
+let tlResize = 0;
+new ResizeObserver(() => { cancelAnimationFrame(tlResize); tlResize = requestAnimationFrame(renderTimeline); }).observe(tlScroll);
 
 // ---------- Photo editing on the stage: while paused, click a photo, drag to pan, wheel/slider to zoom ----------
 // photo.adj = { z: zoom >= 1, x, y: pan in -1..1 } is read by photoLayer() in the renderer (the shader's uZoom/uPan).
 const scr = $('#screen'), selBox = $('#photoSel'), selBar = $('#photoBar'), selZoom = $('#selZoom');
 const PE_MAX_ZOOM = 3;
 let sel = null, drag = null; // sel = { si, j }: photo j of slide si
-const canEdit = () => !playing && !recorder && plan.length > 0 && !scr.classList.contains('is-fs') && !fsElement();
+const canEdit = () => !playing && !busy() && plan.length > 0 && !scr.classList.contains('is-fs') && !fsElement();
 function toCanvas(e) { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
 function hitAt(x, y) { // topmost photo of the slide on screen under canvas point (x, y), undoing each frame's tilt and scale
   const hs = hits[currentSlide] || [];
@@ -593,20 +621,121 @@ function frame(now) {
     }
     if (elapsed >= tm.total) { elapsed = tm.total; onEnded(); }
   }
-  if (playing || dirty) {
+  if ((playing || dirty) && !hq) { // the HQ export drives the renderer itself
     dirty = false;
     currentSlide = renderFrame(elapsed, playing ? dt : 0, tm) ?? 0;
     $('#timeNow').textContent = fmt(elapsed); $('#timeTotal').textContent = fmt(tm.total);
-    $('#fill').style.width = tm.total ? elapsed / tm.total * 100 + '%' : 0;
     $('#slideInd').textContent = plan.length ? `Slide ${currentSlide + 1}/${plan.length}` : '';
-    markTimeline(); updateSel();
+    markTimeline(); placeHead(); updateSel();
   }
   requestAnimationFrame(frame);
 }
 
-// ---------- Export (records the canvas in real time) ----------
+// ---------- High-quality export: every frame rendered offline, encoded with WebCodecs, muxed to MP4 ----------
+// Nothing is dropped however slow the machine, and 4K works: the renderer draws at S = 2 px per layout px.
+// shortcut: the whole file is held in memory (~bitrate x length, ~1 GB for 4 min of 4K30); stream to disk via
+// showSaveFilePicker if long 4K exports start running out of memory.
+let hq = null; // { cancel } while exporting
+const busy = () => !!(recorder || hq);
+const MBPS = { 1080: { 30: 20, 60: 30 }, 2160: { 30: 45, 60: 70 } };
+const AUDIO_RATE = 48000;
+const exportDlg = $('#exportDlg');
+const avcCodec = (w, h, fps) => { const r = w * h * fps; // High profile, the lowest level that fits
+  return r > 3840 * 2160 * 30 ? 'avc1.640034' : r > 1920 * 1080 * 60 ? 'avc1.640033' : r > 1920 * 1080 * 30 ? 'avc1.64002a' : 'avc1.640028'; };
+const yieldUI = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); // not throttled in background tabs
+const exportChoice = () => ({ res: +$('input[name=xres]:checked').value, fps: +$('input[name=xfps]:checked').value });
+function showExportInfo() {
+  const { res, fps } = exportChoice(), tm = times(), mb = MBPS[res][fps] * tm.total / 8 + (audio.src ? .024 * tm.total : 0);
+  const [w, h] = res === 2160 ? [3840, 2160] : [1920, 1080];
+  $('#exportInfo').textContent = `${H > W ? h + '×' + w : w + '×' + h} · ${fmt(tm.total)} · khoảng ${mb >= 1000 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'}`;
+}
+function openExport() {
+  if (!photos.length) return toast('Hãy thêm ảnh trước.', 'warn');
+  if (!window.VideoEncoder || !window.AudioEncoder) return recordRealtime(); // Safari < 26, Firefox < 130
+  pause(); $('#exportSetup').hidden = false; $('#exportRun').hidden = true; showExportInfo(); exportDlg.showModal();
+}
+async function encodeAudio(total) {
+  const cfg = { codec: 'mp4a.40.2', sampleRate: AUDIO_RATE, numberOfChannels: 2, bitrate: 192000 };
+  if (!(await AudioEncoder.isConfigSupported(cfg)).supported) throw new Error('Trình duyệt không mã hoá được âm thanh AAC');
+  const song = await new OfflineAudioContext(2, 1, AUDIO_RATE).decodeAudioData(await (await fetch(audio.src)).arrayBuffer());
+  const packets = []; let err = null;
+  const enc = new AudioEncoder({ output: c => { const d = new Uint8Array(c.byteLength); c.copyTo(d); packets.push(d); }, error: e => err = e });
+  enc.configure(cfg);
+  // the song loops for as long as the video runs and fades out over the last 1.5 s, like the live preview
+  const N = Math.round(total * AUDIO_RATE), L = song.length, ch = [0, 1].map(k => song.getChannelData(Math.min(k, song.numberOfChannels - 1)));
+  for (let s0 = 0; s0 < N && !hq.cancel; s0 += AUDIO_RATE) {
+    const n = Math.min(AUDIO_RATE, N - s0), buf = new Float32Array(n * 2);
+    for (let i = 0; i < n; i++) { const s = s0 + i, g = clamp((N - s) / (AUDIO_RATE * 1.5)); buf[i] = ch[0][s % L] * g; buf[n + i] = ch[1][s % L] * g; }
+    const ad = new AudioData({ format: 'f32-planar', sampleRate: AUDIO_RATE, numberOfFrames: n, numberOfChannels: 2, timestamp: s0 * 1e6 / AUDIO_RATE, data: buf });
+    enc.encode(ad); ad.close();
+  }
+  await enc.flush(); enc.close();
+  if (err) throw err;
+  return { rate: AUDIO_RATE, channels: 2, packets };
+}
+async function exportHQ() {
+  const { res, fps } = exportChoice();
+  $('#exportSetup').hidden = true; $('#exportRun').hidden = false;
+  const bar = $('#exportBar'), msg = $('#exportMsg');
+  hq = { cancel: false }; document.body.classList.add('recording');
+  const scale = res === 2160 ? 2 : 1;
+  setAspect(opts.aspect, scale);
+  const w = W * S, h = H * S, tm = times(), n = Math.ceil(tm.total * fps), video = [];
+  let avcC = null, err = null, venc = null;
+  try {
+    const vcfg = { codec: avcCodec(w, h, fps), width: w, height: h, bitrate: MBPS[res][fps] * 1e6, framerate: fps, avc: { format: 'avc' }, latencyMode: 'quality' };
+    if (!(await VideoEncoder.isConfigSupported(vcfg)).supported) throw new Error(`Máy này không mã hoá được video ${res === 2160 ? '4K' : '1080p'} ${fps} fps, hãy chọn mức thấp hơn`);
+    msg.textContent = 'Đang chuẩn bị âm thanh…';
+    const aud = audio.src ? await encodeAudio(tm.total) : null;
+    venc = new VideoEncoder({ error: e => err = e, output: (c, meta) => {
+      const d = new Uint8Array(c.byteLength); c.copyTo(d); video.push({ data: d, key: c.type === 'key' });
+      const ds = meta?.decoderConfig?.description;
+      if (ds) avcC = new Uint8Array(ArrayBuffer.isView(ds) ? ds.buffer.slice(ds.byteOffset, ds.byteOffset + ds.byteLength) : ds.slice(0));
+    } });
+    venc.configure(vcfg);
+    resetParticles();
+    const t0 = performance.now();
+    for (let f = 0; f < n && !hq.cancel && !err; f++) {
+      const t = f / fps, { i } = timeline(Math.min(t, tm.total - 1e-3), tm.starts, tm.durs, tm.T);
+      // the slide and the one it transitions into must be decoded, or the frame would be black
+      await Promise.all(plan.slice(i, i + 2).flatMap(s => s.photos).map(j => ensure(j)?.promise));
+      currentSlide = renderFrame(t, 1 / fps, tm);
+      const vf = new VideoFrame(canvas, { timestamp: Math.round(t * 1e6), duration: Math.round(1e6 / fps) });
+      venc.encode(vf, { keyFrame: f % (fps * 2) === 0 }); vf.close();
+      while (venc.encodeQueueSize > 4) await new Promise(r => venc.addEventListener('dequeue', r, { once: true }));
+      if (f % 8 === 0) {
+        const done = (f + 1) / n, left = (performance.now() - t0) / 1000 / done * (1 - done);
+        bar.style.width = done * 100 + '%';
+        msg.textContent = `Đang dựng khung hình ${f + 1}/${n} · ${Math.round(done * 100)}%${f > fps ? ' · còn khoảng ' + fmt(left) : ''}`;
+        await yieldUI();
+      }
+    }
+    if (!hq.cancel) { msg.textContent = 'Đang hoàn tất file…'; await venc.flush(); }
+    if (err) throw err;
+    if (!hq.cancel) {
+      if (!avcC) throw new Error('Bộ mã hoá không trả về cấu hình H.264');
+      const blob = muxMP4({ width: w, height: h, fps, avcC, video, audio: aud }), a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `slideshow-${opts.style}-${H > W ? 'doc' : 'ngang'}-${res === 2160 ? '4k' : '1080p'}${fps}.mp4`; a.click();
+      setTimeout(() => URL.revokeObjectURL(a.href), 120000);
+      toast(`Đã xuất ${a.download} (${(blob.size / 1048576).toFixed(0)} MB)`, 'ok', 8000);
+    } else toast('Đã huỷ xuất video.', 'warn');
+  } catch (e) {
+    console.error(e); toast('Không xuất được video: ' + (e.message || e), 'warn', 9000);
+  } finally {
+    if (venc && venc.state !== 'closed') venc.close();
+    hq = null; document.body.classList.remove('recording'); exportDlg.close();
+    setAspect(opts.aspect); dirty = true;
+  }
+}
+exportDlg.addEventListener('cancel', e => { if (hq) e.preventDefault(); }); // Esc must not hide a running export
+exportDlg.addEventListener('change', showExportInfo);
+$('#exportGo').onclick = exportHQ;
+$('#exportStop').onclick = () => { if (hq) hq.cancel = true; };
+
+// ---------- Fallback export: records the canvas in real time (browsers without WebCodecs) ----------
 let recorder = null, recAborted = false;
-function startExport() {
+function recordRealtime() {
   if (!photos.length) return toast('Hãy thêm ảnh trước.', 'warn');
   const mime = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
     .find(m => MediaRecorder.isTypeSupported(m));
@@ -728,24 +857,16 @@ $('#fsBtn').onclick = toggleFullscreen;
 $('#fsExit').onclick = e => { e.stopPropagation(); setPseudoFs(false); };
 $('#screen').addEventListener('click', e => { if ($('#screen').classList.contains('is-fs') && !e.target.closest('#fsExit')) $('#playBtn').click(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('#screen').classList.contains('is-fs')) setPseudoFs(false); });
-$('#exportBtn').onclick = startExport;
+$('#exportBtn').onclick = openExport;
 $('#cancelRec').onclick = abortRec;
 
-const track = $('#track');
-const seekAt = e => { const r = track.getBoundingClientRect(); seek((e.clientX - r.left) / r.width * times().total); };
-track.onpointerdown = e => { if (recorder) return; track.setPointerCapture(e.pointerId); seekAt(e); };
-track.onpointermove = e => { if (track.hasPointerCapture(e.pointerId)) seekAt(e); };
-track.onkeydown = e => {
-  if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); seek(elapsed + (e.key === 'ArrowRight' ? 5 : -5)); }
-};
-
-addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
-addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
-addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); addFiles(e.dataTransfer.files); });
 addEventListener('keydown', e => {
-  if (e.target.matches('input, select, textarea') || recorder || dlg.open) return;
+  if (e.target.matches('input, select, textarea') || busy() || dlg.open || exportDlg.open) return;
   if (e.code === 'Space') { e.preventDefault(); playing ? pause() : play(); }
   if (e.key === 'f') $('#fsBtn').click();
+  if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && plan.length) { // previous / next slide
+    e.preventDefault(); gotoSlide(clamp(currentSlide + (e.key === 'ArrowRight' ? 1 : -1), 0, plan.length - 1));
+  }
 });
 
 // ---------- Boot ----------

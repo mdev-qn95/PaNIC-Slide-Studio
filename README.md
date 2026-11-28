@@ -117,10 +117,12 @@ Tab **Chữ** cho phép sửa tiêu đề, dòng phụ ở slide mở đầu và
 
 Bấm **Xuất video** để tạo file video kèm nhạc, sẵn sàng chép vào USB, chiếu ở tiệc hoặc gửi cho người thân. Ảnh của bạn được xử lý ngay trên máy, không tải lên đâu cả.
 
+Chọn **Full HD 1080p** hoặc **4K Ultra HD**, **30** hoặc **60 khung hình/giây**. Mỗi khung hình được dựng riêng rồi mã hoá thành MP4 (H.264 + AAC), nên video không bị giật dù máy chậm và chiếu rõ nét trên tivi. 4K mất thời gian hơn và file lớn hơn (khoảng 340 MB mỗi phút ở 4K30).
+
 <p align="center"><img src="docs/screenshots/export.webp" alt="Đang xuất video" width="100%"></p>
 
 > [!TIP]
-> Nên dùng **Chrome** hoặc **Edge** trên máy tính để xuất video MP4. Trong lúc xuất, hãy để tab mở và không chuyển sang tab khác.
+> Nên dùng **Chrome** hoặc **Edge** trên máy tính để xuất video MP4. Trong lúc xuất có thể làm việc khác, nhưng đừng đóng tab. Trình duyệt cũ không có WebCodecs sẽ ghi video theo thời gian thực như trước.
 
 ## Lưu dự án để dùng lại
 

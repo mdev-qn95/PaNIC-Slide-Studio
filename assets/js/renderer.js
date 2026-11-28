@@ -1,7 +1,8 @@
 // WebGL renderer. Pass 1 composes each slide from textured quads ("layers") into its own framebuffer;
 // pass 2 runs the transition between two slide framebuffers, grades colour and adds the 2D overlay.
 
-let W = 1920, H = 1080;
+// W, H = layout size in logical px (the whole app draws in these); S = pixels per logical px (2 for 4K export).
+let W = 1920, H = 1080, S = 1;
 const canvas = document.getElementById('c');
 const gl = canvas.getContext('webgl2', { antialias: false });
 
@@ -62,7 +63,7 @@ uniform float uP, uTime, uAspect;
 uniform vec2 uRes;
 uniform int uTr;
 uniform vec3 uTint;
-uniform float uSat, uCon, uLift, uSepia, uGrain, uVig, uGlow, uFade, uFlicker;
+uniform float uSat, uCon, uLift, uSepia, uGrain, uVig, uGlow, uFade, uFlicker, uLodB;
 const float PI = 3.14159265;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -162,7 +163,7 @@ vec3 transition(vec2 uv, float p) {
     return mix(A(uv), B(uv), step(f, t)) + vec3(1., .95, .85) * exp(-abs(f - t) * 80.) * .3 * s * step(t, .999);
   }
   if (uTr == 14) { // dreamy blur dissolve
-    float lod = s * 5.5;
+    float lod = s * (5.5 + uLodB); // uLodB = log2(S): same blur radius at any resolution
     return mix(textureLod(uA, uv, lod).rgb, textureLod(uB, uv, lod).rgb, smoothstep(.3, .7, p)) * (1. + .15 * s);
   }
   if (uTr == 15) { // doors open onto B
@@ -184,8 +185,8 @@ void main() {
   vec3 col;
   if (uTr < 0) col = A(uv); else col = transition(uv, uP);
   if (uGlow > 0.) {
-    vec3 g = textureLod(uA, uv, 4.).rgb;
-    if (uTr >= 0) g = mix(g, textureLod(uB, uv, 4.).rgb, uP);
+    vec3 g = textureLod(uA, uv, 4. + uLodB).rgb;
+    if (uTr >= 0) g = mix(g, textureLod(uB, uv, 4. + uLodB).rgb, uP);
     col += max(g - .5, 0.) * uGlow * 2.;
   }
   col *= uTint;
@@ -228,7 +229,7 @@ function makeTex(src, mip) {
 function makeTarget() { // mipmapped so the final pass can blur it cheaply
   const tex = gl.createTexture();
   gl.bindTexture(gl.TEXTURE_2D, tex);
-  gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(W, H))) + 1, gl.RGBA8, W, H);
+  gl.texStorage2D(gl.TEXTURE_2D, Math.floor(Math.log2(Math.max(W, H) * S)) + 1, gl.RGBA8, W * S, H * S);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
@@ -243,7 +244,7 @@ let prog, U, layerProg, L, ovTex, tgtA, tgtB, blackTex, glError = '';
 try {
   if (!gl) throw new Error('Trình duyệt không hỗ trợ WebGL2');
   [prog, U] = link(VS, FS, ['uA', 'uB', 'uO', 'uP', 'uTime', 'uAspect', 'uRes', 'uTr', 'uTint', 'uSat', 'uCon', 'uLift',
-    'uSepia', 'uGrain', 'uVig', 'uGlow', 'uFade', 'uFlicker']);
+    'uSepia', 'uGrain', 'uVig', 'uGlow', 'uFade', 'uFlicker', 'uLodB']);
   [layerProg, L] = link(LAYER_VS, LAYER_FS, ['uRes', 'uRect', 'uRot', 'uScale', 'uPad', 'uTex', 'uImg', 'uPan', 'uMode', 'uAlpha',
     'uLod', 'uDim', 'uBorder', 'uRadius', 'uShadow', 'uZoom', 'uReveal', 'uShine', 'uEdge', 'uBorderColor']);
   gl.useProgram(prog); gl.uniform1i(U.uA, 0); gl.uniform1i(U.uB, 1); gl.uniform1i(U.uO, 2);
@@ -252,9 +253,12 @@ try {
   blackTex = makeTex(new ImageData(new Uint8ClampedArray([0, 0, 0, 255]), 1, 1), false);
 } catch (e) { prog = null; glError = e.message; console.error(e); }
 
-function setAspect(key) {
+function setAspect(key, scale = 1) {
   [W, H] = key === 'portrait' ? [1080, 1920] : [1920, 1080];
-  canvas.width = ov.width = W; canvas.height = ov.height = H;
+  if (S !== scale) evict(Infinity, -1); // photos are decoded larger for 4K
+  S = scale;
+  canvas.width = ov.width = W * S; canvas.height = ov.height = H * S;
+  ctx.setTransform(S, 0, 0, S, 0, 0); // resizing reset it; the overlay keeps drawing in logical px
   const scr = document.getElementById('screen');
   if (scr) { scr.style.setProperty('--ar', W / H); scr.dataset.orient = W > H ? 'landscape' : 'portrait'; }
   if (prog) {
@@ -262,7 +266,7 @@ function setAspect(key) {
     tgtA = makeTarget(); tgtB = makeTarget();
     if (ovTex) gl.deleteTexture(ovTex);
     ovTex = makeTex(ov, false);
-    gl.useProgram(prog); gl.uniform1f(U.uAspect, W / H); gl.uniform2f(U.uRes, W, H);
+    gl.useProgram(prog); gl.uniform1f(U.uAspect, W / H); gl.uniform2f(U.uRes, W * S, H * S); gl.uniform1f(U.uLodB, Math.log2(S));
     gl.useProgram(layerProg); gl.uniform2f(L.uRes, W, H);
   }
   clearCaps(); resetTitleCache(); resetParticles();
@@ -270,6 +274,7 @@ function setAspect(key) {
 
 // ---------- Photos (decoded lazily, only the nearby slides live on the GPU) ----------
 const cache = new Map();
+const photoMax = () => 2560 * Math.min(S, 1.5); // GPU memory: a 4K export keeps photos up to 3840 px
 const photoAt = i => i === 'cover' ? coverPhoto : photos[i]; // 'cover' = the separately chosen cover image
 function ensure(i) {
   if (!photoAt(i) || cache.has(i)) return cache.get(i);
@@ -277,7 +282,7 @@ function ensure(i) {
   entry.promise = (async () => {
     try {
       let bmp = await createImageBitmap(photoAt(i).file);
-      const s = Math.min(1, 2560 / Math.max(bmp.width, bmp.height));
+      const s = Math.min(1, photoMax() / Math.max(bmp.width, bmp.height));
       if (s < 1) {
         const small = await createImageBitmap(bmp, { resizeWidth: Math.round(bmp.width * s), resizeHeight: Math.round(bmp.height * s), resizeQuality: 'high' });
         bmp.close(); bmp = small;
@@ -321,8 +326,8 @@ function captionTex(si) {
   const y1 = pad + (m1 ? m1.actualBoundingBoxAscent : 0);
   const y2 = (m1 ? y1 + m1.actualBoundingBoxDescent + gap : pad) + m2.actualBoundingBoxAscent;
   const oy = y2 + m2.actualBoundingBoxDescent + gap * 1.3, ow = u * .12, lw = Math.max(1.5, u * .002);
-  cv.width = cw; cv.height = Math.ceil(oy + u * .01 + pad); // resizing resets the context, so draw after
-  const ch = cv.height;
+  const ch = Math.ceil(oy + u * .01 + pad);
+  cv.width = cw * S; cv.height = ch * S; x.setTransform(S, 0, 0, S, 0, 0); // resizing resets the context, so draw after
   Object.assign(x, { textAlign: 'center', textBaseline: 'alphabetic', shadowColor: 'rgba(0,0,0,.45)', shadowBlur: u * .02 });
   if (m1) { x.font = st.cap.top(s1); x.letterSpacing = sp + 'px'; x.fillStyle = st.cap.color; x.fillText(TOP, cw / 2 + sp / 2, y1); }
   x.letterSpacing = '0px'; x.font = st.cap.bottom(s2); x.fillStyle = st.cap.color2;
@@ -366,7 +371,7 @@ function photoLayer(si, j, kk, o) {
     iw: o.iw, ih: o.ih, zoom: o.zoom || 1, pan: o.pan || [0, 0], kk };
   layer(o);
 }
-const bgLayer = (e, k) => layer({ tex: e.tex, iw: e.w, ih: e.h, cx: W / 2, cy: H / 2, w: W + 4, h: H + 4, zoom: 1.1 + .08 * k, lod: 5, dim: .45 });
+const bgLayer = (e, k) => layer({ tex: e.tex, iw: e.w, ih: e.h, cx: W / 2, cy: H / 2, w: W + 4, h: H + 4, zoom: 1.1 + .08 * k, lod: 5 + Math.log2(Math.min(S, 1.5)), dim: .45 });
 
 // How a collage frame flies in (q = entrance progress 0..1).
 function frameAnim(kind, q, tilt, lt, j) {
@@ -443,7 +448,7 @@ function drawSlide(si, lt, k) {
 }
 function drawSlideTo(tg, si, t, tm) {
   gl.bindFramebuffer(gl.FRAMEBUFFER, tg.fb);
-  gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.viewport(0, 0, W * S, H * S); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT);
   const lt = t - (tm.starts[si] - tm.T);
   drawSlide(si, lt, lt / (tm.durs[si] + tm.T));
   gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -462,7 +467,7 @@ function timeline(t, starts, durs, T) {
     && timeline(11.5, s, d, 1).p === .5 && timeline(16.9, s, d, 1).p === -1 && timeline(17, s, d, 1).i === 2, 'timeline'); }
 
 function renderFrame(t, dt, tm) {
-  const n = plan.length, black = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); };
+  const n = plan.length, black = () => { gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W * S, H * S); gl.clearColor(0, 0, 0, 1); gl.clear(gl.COLOR_BUFFER_BIT); };
   if (!prog) return;
   if (!n) return black();
   const { i, p } = timeline(Math.min(t, tm.total - 1e-3), tm.starts, tm.durs, tm.T);
@@ -483,7 +488,7 @@ function renderFrame(t, dt, tm) {
 
   drawOverlay(t, dt, tm, i);
 
-  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W, H);
+  gl.bindFramebuffer(gl.FRAMEBUFFER, null); gl.viewport(0, 0, W * S, H * S);
   gl.useProgram(prog);
   gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, tgtA.tex);
   gl.activeTexture(gl.TEXTURE1); gl.bindTexture(gl.TEXTURE_2D, (useB ? tgtB : tgtA).tex);
