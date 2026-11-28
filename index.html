@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=Dancing+Script:wght@700&family=Playfair+Display:ital,wght@0,500;1,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/app.css?v=6">
+<link rel="stylesheet" href="assets/css/app.css?v=7">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -275,6 +275,14 @@
   <main class="stage">
     <div class="screen" id="screen">
       <canvas id="c" width="1920" height="1080"></canvas>
+      <div class="psel" id="photoSel" hidden></div>
+      <span class="edit-hint">Bấm vào ảnh để zoom / kéo hoặc đổi ảnh</span>
+      <div class="pbar" id="photoBar" hidden>
+        <input type="range" class="range" id="selZoom" min="1" max="3" step="0.01" aria-label="Phóng to ảnh">
+        <button class="btn btn-soft" id="selSwap"><svg class="ico"><use href="#i-upload"/></svg>Đổi ảnh</button>
+        <button class="btn btn-ghost" id="selReset" title="Bỏ chỉnh, dùng hiệu ứng tự động"><svg class="ico"><use href="#i-undo"/></svg>Tự động</button>
+        <button class="icon-btn sm" id="selDone" aria-label="Xong"><svg class="ico"><use href="#i-x"/></svg></button>
+      </div>
       <button class="fs-exit" id="fsExit" type="button" aria-label="Thoát toàn màn hình" hidden><svg class="ico"><use href="#i-x"/></svg></button>
       <div class="empty" id="empty">
         <div class="empty-ico"><svg class="ico"><use href="#i-film"/></svg></div>
@@ -282,6 +290,7 @@
         <span>Kéo thả ảnh vào bất kỳ đâu trên trang, hoặc dùng tab Nội dung.</span>
       </div>
     </div>
+    <div class="timeline" id="timeline" aria-label="Danh sách slide" hidden></div>
   </main>
 </div>
 
@@ -297,7 +306,6 @@
   </div>
   <div class="tp-group">
     <span class="slide-ind" id="slideInd"></span>
-    <button class="icon-btn" id="editBtn" aria-label="Chỉnh ảnh slide này" title="Chỉnh ảnh slide này: kéo, phóng to hoặc đổi ảnh"><svg class="ico"><use href="#i-image"/></svg></button>
     <button class="icon-btn" id="fsBtn" aria-label="Toàn màn hình"><svg class="ico"><use href="#i-max"/></svg></button>
     <button class="btn btn-primary" id="exportBtn"><svg class="ico"><use href="#i-download"/></svg>Xuất video</button>
     <button class="btn btn-danger" id="cancelRec"><svg class="ico"><use href="#i-stop"/></svg>Huỷ ghi</button>
@@ -335,15 +343,6 @@
   </div>
 </dialog>
 
-<dialog class="dialog" id="photoDlg" aria-labelledby="photoDlgTitle">
-  <form method="dialog" class="dlg-head">
-    <h3 id="photoDlgTitle">Chỉnh ảnh slide</h3>
-    <button class="icon-btn" value="close" aria-label="Đóng"><svg class="ico"><use href="#i-x"/></svg></button>
-  </form>
-  <p class="hint">Kéo ảnh để chọn vùng hiển thị, lăn chuột hoặc dùng thanh trượt để phóng to. Thay đổi áp dụng cho ảnh này ở mọi slide có nó.</p>
-  <div class="pe-list" id="photoEdits"></div>
-</dialog>
-
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <input type="file" id="replaceInput" accept="image/*" hidden>
 <input type="file" id="photoInput" accept="image/*" multiple hidden>
@@ -354,8 +353,8 @@
 
 <script src="assets/js/config.js?v=8"></script>
 <script src="assets/js/lyrics.js?v=8"></script>
-<script src="assets/js/renderer.js?v=9"></script>
+<script src="assets/js/renderer.js?v=10"></script>
 <script src="assets/js/overlay.js?v=8"></script>
-<script src="assets/js/app.js?v=10"></script>
+<script src="assets/js/app.js?v=11"></script>
 </body>
 </html>

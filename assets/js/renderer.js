@@ -356,13 +356,14 @@ function layer(o) {
   gl.uniform3fv(L.uBorderColor, o.color || [1, 1, 1]);
   gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
 }
-// A slide photo: remembers its frame's inner aspect (the editor previews the same crop) and applies the
-// viewer's own zoom/pan (photo.adj, set in the "Chỉnh ảnh" dialog) in place of the automatic Ken Burns.
-const boxAR = []; // boxAR[slide][j] = inner width / height of photo j's frame
+// A slide photo: applies the viewer's own zoom/pan (photo.adj, edited by clicking the photo on the paused
+// stage) in place of the automatic Ken Burns, and remembers where it was drawn so clicks can find it.
+const hits = []; // hits[slide][j] = the last drawn geometry of photo j (canvas px)
 function photoLayer(si, j, kk, o) {
-  const b = o.border || 0, a = photoAt(plan[si].photos[j])?.adj;
-  (boxAR[si] ||= [])[j] = (o.w - 2 * b) / (o.h - 2 * b);
+  const a = photoAt(plan[si].photos[j])?.adj;
   if (a) Object.assign(o, { zoom: a.z * (1 + .04 * kk), pan: [a.x, a.y] });
+  (hits[si] ||= [])[j] = { cx: o.cx, cy: o.cy, w: o.w, h: o.h, rot: o.rot || 0, scale: o.scale ?? 1, border: o.border || 0,
+    iw: o.iw, ih: o.ih, zoom: o.zoom || 1, pan: o.pan || [0, 0], kk };
   layer(o);
 }
 const bgLayer = (e, k) => layer({ tex: e.tex, iw: e.w, ih: e.h, cx: W / 2, cy: H / 2, w: W + 4, h: H + 4, zoom: 1.1 + .08 * k, lod: 5, dim: .45 });
@@ -471,7 +472,7 @@ function renderFrame(t, dt, tm) {
   for (const [k, e] of cache) if (!keep.has(k)) { if (e.ready && !e.shared) gl.deleteTexture(e.tex); cache.delete(k); }
   for (const [k, c] of capCache) if (k < i - 1 || k > i + 2) { gl.deleteTexture(c.tex); capCache.delete(k); }
   const ready = si => plan[si].photos.every(j => cache.get(j)?.ready);
-  if (!ready(i)) { dirty = true; return black(); }
+  if (!ready(i)) { dirty = true; black(); return i; } // still the slide on screen, just not decoded yet
   const useB = p >= 0 && ready(i + 1), gr = FILTERS[opts.filter] || FILTERS.natural;
 
   gl.useProgram(layerProg); gl.activeTexture(gl.TEXTURE0);

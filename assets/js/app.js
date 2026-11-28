@@ -87,7 +87,7 @@ function buildPlan() {
   const st = STYLES[opts.style], pat = opts.collage ? st.pattern : [1];
   const caps = opts.showCaptions ? themeCaptions(opts.style).filter(c => c.on && c.bottom.trim()) : [];
   plan = [];
-  if (!photos.length) { clearCaps(); dirty = true; updateMeta(); return; }
+  if (!photos.length) { clearCaps(); dirty = true; updateMeta(); renderTimeline(); return; }
   plan.push({ cover: true, photos: [coverPhoto ? 'cover' : 0], cap: null, look: 0 });
   const first = coverPhoto ? 0 : 1; // without a chosen cover the first photo is the cover
   let k = 0, c = 0, g = 0;
@@ -110,7 +110,7 @@ function buildPlan() {
     if (order.length > 1 && order[0] === lastShown) order.push(order.shift());
     addRun(order, true);
   }
-  clearCaps(); dirty = true; updateMeta();
+  clearCaps(); dirty = true; updateMeta(); renderTimeline();
 }
 // Date taken: EXIF DateTimeOriginal (JPEG), else a date in the file name (IMG_20260302…), else the file's modified time.
 function exifDate(v, t) {
@@ -250,7 +250,7 @@ function afterPhotosChanged() {
   $('#empty').hidden = photos.length > 0;
   renderCover();
 }
-function clearPhotos() { pause(); photos = []; elapsed = 0; afterPhotosChanged(); }
+function clearPhotos() { pause(); photos.forEach(dropThumb); photos = []; elapsed = 0; afterPhotosChanged(); }
 
 // ---------- Cover: the opening image ----------
 let coverURL = null;
@@ -397,68 +397,137 @@ $('#vttDownload').onclick = () => {
   toast(`Lưu file vào media/${opts.style}/lyrics.vtt để làm phụ đề mặc định của chủ đề.`, 'info', 8000);
 };
 
-// ---------- Photo editor: zoom/drag the crop of each photo on the paused slide, or swap the photo ----------
-// photo.adj = { z: zoom >= 1, x, y: pan in -1..1 } uses the same mapping as the layer shader (uZoom, uPan).
-const photoDlg = $('#photoDlg');
-let peURLs = [], peTarget = null;
-const PE_MAX_ZOOM = 3;
-function openPhotoEditor() {
-  if (!plan.length) return toast('Hãy thêm ảnh trước.', 'warn');
-  pause();
-  const si = currentSlide, box = $('#photoEdits');
-  peURLs.forEach(URL.revokeObjectURL); peURLs = [];
-  box.innerHTML = '';
-  $('#photoDlgTitle').textContent = `Chỉnh ảnh slide ${si + 1}`;
-  plan[si].photos.forEach((pid, j) => {
-    const p = photoAt(pid), url = URL.createObjectURL(p.file); peURLs.push(url);
-    const item = document.createElement('div'); item.className = 'pe-item';
-    item.innerHTML = `<div class="pe-box"><img alt=""></div>
-      <div class="pe-row"><input type="range" class="range" min="1" max="${PE_MAX_ZOOM}" step="0.01" aria-label="Phóng to ảnh ${j + 1}"></div>
-      <div class="pe-row"><button class="btn btn-soft" data-act="swap"><svg class="ico"><use href="#i-upload"/></svg>Đổi ảnh</button>
-      <button class="btn btn-ghost" data-act="reset"><svg class="ico"><use href="#i-undo"/></svg>Tự động</button></div>`;
-    const frame = item.querySelector('.pe-box'), img = item.querySelector('img'), zoom = item.querySelector('.range');
-    const a = () => p.adj || { z: 1, x: 0, y: 0 };
-    const place = () => { // cover-fit, then zoom, then pan: the CSS twin of the shader
-      const bw = frame.clientWidth, bh = frame.clientHeight, iw = img.naturalWidth, ih = img.naturalHeight, { z, x, y } = a();
-      if (!iw || !bw) return;
-      const sc = Math.max(bw / iw, bh / ih) * z, dw = iw * sc, dh = ih * sc;
-      Object.assign(img.style, { width: dw + 'px', height: dh + 'px', left: -(dw - bw) / 2 * (1 + x) + 'px', top: -(dh - bh) / 2 * (1 + y) + 'px' });
-      zoom.value = z;
-    };
-    const set = v => { p.adj = { ...a(), ...v }; p.adj.z = clamp(p.adj.z, 1, PE_MAX_ZOOM); p.adj.x = clamp(p.adj.x, -1, 1); p.adj.y = clamp(p.adj.y, -1, 1); place(); dirty = true; };
-    img.onload = () => { frame.style.setProperty('--ar', boxAR[si]?.[j] || img.naturalWidth / img.naturalHeight); requestAnimationFrame(place); };
-    img.src = url;
-    zoom.oninput = () => set({ z: +zoom.value });
-    frame.onwheel = e => { e.preventDefault(); set({ z: a().z * Math.exp(-e.deltaY * .0015) }); };
-    let drag = null;
-    frame.onpointerdown = e => { frame.setPointerCapture(e.pointerId); drag = { x: e.clientX, y: e.clientY }; };
-    frame.onpointerup = frame.onpointercancel = () => { drag = null; };
-    frame.onpointermove = e => {
-      if (!drag) return;
-      const ox = img.offsetWidth - frame.clientWidth, oy = img.offsetHeight - frame.clientHeight, c = a();
-      set({ x: ox > 0 ? c.x - (e.clientX - drag.x) * 2 / ox : c.x, y: oy > 0 ? c.y - (e.clientY - drag.y) * 2 / oy : c.y });
-      drag = { x: e.clientX, y: e.clientY };
-    };
-    item.querySelector('[data-act=reset]').onclick = () => { delete p.adj; place(); dirty = true; };
-    item.querySelector('[data-act=swap]').onclick = () => { peTarget = pid; $('#replaceInput').click(); };
-    box.append(item);
-  });
-  if (!photoDlg.open) photoDlg.showModal();
+// ---------- Timeline: one tile per slide, click to jump there (paused, ready to edit) ----------
+// Thumbnails are made one at a time and only for tiles scrolled into view: decoding hundreds at once made the page lag.
+const tl = $('#timeline'), thumbQ = [];
+let thumbBusy = false, tlShown = -1;
+function thumbOf(p) { return p.thumb ??= new Promise(res => { thumbQ.push([p, res]); pumpThumbs(); }); }
+async function pumpThumbs() {
+  if (thumbBusy) return;
+  thumbBusy = true;
+  while (thumbQ.length) {
+    const [p, res] = thumbQ.shift();
+    try {
+      const b = await createImageBitmap(p.file, { resizeHeight: 120, resizeQuality: 'medium' }), c = document.createElement('canvas');
+      [c.width, c.height] = [b.width, b.height]; c.getContext('2d').drawImage(b, 0, 0); b.close();
+      res(await new Promise(r => c.toBlob(bl => r(bl ? URL.createObjectURL(bl) : ''), 'image/jpeg', .8)));
+    } catch { res(''); }
+  }
+  thumbBusy = false;
 }
+function dropThumb(p) { p?.thumb?.then(u => u && URL.revokeObjectURL(u)); if (p) delete p.thumb; }
+const tlSeen = new IntersectionObserver(es => es.forEach(e => {
+  if (!e.isIntersecting) return;
+  tlSeen.unobserve(e.target);
+  for (const img of e.target.querySelectorAll('img')) {
+    const p = photoAt(img.dataset.pid === 'cover' ? 'cover' : +img.dataset.pid);
+    if (p) thumbOf(p).then(u => { if (u) img.src = u; });
+  }
+}), { root: tl, rootMargin: '0px 300px' });
+function renderTimeline() {
+  tlSeen.disconnect();
+  tl.hidden = !plan.length;
+  tl.innerHTML = plan.map((s, i) => `<button class="tl-item" data-si="${i}" aria-label="Đến slide ${i + 1}">
+    <span class="tl-ph">${s.photos.map(j => `<img alt="" data-pid="${j}">`).join('')}</span><small>${s.cover ? 'Bìa' : i + 1}</small></button>`).join('');
+  tl.querySelectorAll('.tl-item').forEach(el => tlSeen.observe(el));
+  tlShown = -1; markTimeline();
+}
+function markTimeline() { // highlight the slide on screen and keep it scrolled into view
+  if (tlShown === currentSlide) return;
+  tl.querySelector('.is-on')?.classList.remove('is-on');
+  const it = tl.children[currentSlide];
+  tlShown = currentSlide;
+  if (!it) return;
+  it.classList.add('is-on');
+  if (it.offsetLeft < tl.scrollLeft || it.offsetLeft + it.offsetWidth > tl.scrollLeft + tl.clientWidth)
+    tl.scrollTo({ left: it.offsetLeft - (tl.clientWidth - it.offsetWidth) / 2, behavior: 'smooth' });
+}
+function gotoSlide(si) { // land after the entrance animation, before the next transition
+  const tm = times();
+  pause(); seek(tm.starts[si] + clamp(2.5 - tm.T, 0, Math.max(0, tm.durs[si] - tm.T - .05)));
+}
+tl.onclick = e => { const it = e.target.closest('.tl-item'); if (it && !recorder) gotoSlide(+it.dataset.si); };
+
+// ---------- Photo editing on the stage: while paused, click a photo, drag to pan, wheel/slider to zoom ----------
+// photo.adj = { z: zoom >= 1, x, y: pan in -1..1 } is read by photoLayer() in the renderer (the shader's uZoom/uPan).
+const scr = $('#screen'), selBox = $('#photoSel'), selBar = $('#photoBar'), selZoom = $('#selZoom');
+const PE_MAX_ZOOM = 3;
+let sel = null, drag = null; // sel = { si, j }: photo j of slide si
+const canEdit = () => !playing && !recorder && plan.length > 0 && !scr.classList.contains('is-fs') && !fsElement();
+function toCanvas(e) { const r = canvas.getBoundingClientRect(); return [(e.clientX - r.left) * W / r.width, (e.clientY - r.top) * H / r.height]; }
+function hitAt(x, y) { // topmost photo of the slide on screen under canvas point (x, y), undoing each frame's tilt and scale
+  const hs = hits[currentSlide] || [];
+  for (let j = Math.min(hs.length, plan[currentSlide]?.photos.length ?? 0) - 1; j >= 0; j--) {
+    const h = hs[j]; if (!h) continue;
+    const dx = x - h.cx, dy = y - h.cy, c = Math.cos(h.rot), s = Math.sin(h.rot);
+    if (Math.abs((c * dx + s * dy) / h.scale) <= h.w / 2 && Math.abs((-s * dx + c * dy) / h.scale) <= h.h / 2) return j;
+  }
+  return -1;
+}
+const selPhoto = () => sel && photoAt(plan[sel.si]?.photos[sel.j]);
+function adjOf(h, p) { // start from what is on screen now, so the first drag doesn't jump
+  return p.adj || { z: clamp(h.zoom / (1 + .04 * h.kk), 1, PE_MAX_ZOOM), x: clamp(h.pan[0], -1, 1), y: clamp(h.pan[1], -1, 1) };
+}
+function setAdj(v) {
+  const p = selPhoto(), a = { ...adjOf(hits[sel.si][sel.j], p), ...v };
+  p.adj = { z: clamp(a.z, 1, PE_MAX_ZOOM), x: clamp(a.x, -1, 1), y: clamp(a.y, -1, 1) };
+  selZoom.value = p.adj.z; dirty = true;
+}
+function select(j) {
+  sel = j < 0 ? null : { si: currentSlide, j };
+  if (sel) selZoom.value = adjOf(hits[sel.si][j], selPhoto()).z;
+  updateSel();
+}
+function updateSel() { // runs after every rendered frame
+  if (sel && (sel.si !== currentSlide || !canEdit() || !hits[sel.si]?.[sel.j] || !selPhoto())) sel = null;
+  scr.classList.toggle('editable', canEdit());
+  scr.classList.toggle('has-sel', !!sel);
+  selBox.hidden = selBar.hidden = !sel;
+  if (!sel) return;
+  const h = hits[sel.si][sel.j], w = h.w * h.scale, hh = h.h * h.scale;
+  Object.assign(selBox.style, { left: (h.cx - w / 2) / W * 100 + '%', top: (h.cy - hh / 2) / H * 100 + '%',
+    width: w / W * 100 + '%', height: hh / H * 100 + '%', transform: `rotate(${h.rot}rad)` });
+  $('#selReset').disabled = !selPhoto().adj;
+}
+canvas.addEventListener('pointerdown', e => {
+  if (!canEdit()) return;
+  const [x, y] = toCanvas(e), j = hitAt(x, y);
+  select(j);
+  if (j < 0) return;
+  canvas.setPointerCapture(e.pointerId); drag = { x, y };
+});
+canvas.addEventListener('pointermove', e => {
+  if (!drag || !sel) return;
+  const [x, y] = toCanvas(e), h = hits[sel.si][sel.j], a = adjOf(h, selPhoto());
+  const bw = h.w - 2 * h.border, bh = h.h - 2 * h.border, sc = Math.max(bw / h.iw, bh / h.ih) * h.zoom;
+  const ox = (h.iw * sc - bw) * h.scale, oy = (h.ih * sc - bh) * h.scale; // how far the photo can slide, in canvas px
+  setAdj({ x: ox > 0 ? a.x - (x - drag.x) * 2 / ox : a.x, y: oy > 0 ? a.y - (y - drag.y) * 2 / oy : a.y });
+  drag = { x, y };
+});
+canvas.addEventListener('pointerup', () => { drag = null; });
+canvas.addEventListener('pointercancel', () => { drag = null; });
+canvas.addEventListener('wheel', e => {
+  if (!canEdit()) return;
+  if (!sel) { const j = hitAt(...toCanvas(e)); if (j < 0) return; select(j); }
+  e.preventDefault();
+  setAdj({ z: adjOf(hits[sel.si][sel.j], selPhoto()).z * Math.exp(-e.deltaY * .0015) });
+}, { passive: false });
+selZoom.oninput = () => sel && setAdj({ z: +selZoom.value });
+$('#selReset').onclick = () => { const p = selPhoto(); if (p) { delete p.adj; dirty = true; } };
+$('#selDone').onclick = () => select(-1);
+$('#selSwap').onclick = () => sel && $('#replaceInput').click();
 function replacePhoto(pid, file) {
-  if (pid === 'cover') setCover(file);
+  if (pid === 'cover') { dropThumb(coverPhoto); setCover(file); }
   else { // keep the old name and date so sorting leaves the photo on the same slide
     const p = photos[pid];
+    dropThumb(p);
     p.file = new File([file], p.file.name, { type: file.type, lastModified: p.file.lastModified });
-    delete p.adj; evict(Infinity, -1); renderCover();
+    delete p.adj; evict(Infinity, -1); renderCover(); renderTimeline();
   }
   dirty = true;
-  // the plan is unchanged, so the editor reopens on the same slide once the new photo is decoded
-  Promise.all(plan[currentSlide].photos.map(j => ensure(j).promise)).then(openPhotoEditor);
 }
-$('#editBtn').onclick = openPhotoEditor;
-$('#replaceInput').onchange = e => { const f = e.target.files[0]; if (f && isImage(f) && peTarget !== null) replacePhoto(peTarget, f); e.target.value = ''; };
-photoDlg.addEventListener('close', () => { peURLs.forEach(URL.revokeObjectURL); peURLs = []; });
+$('#replaceInput').onchange = e => { const f = e.target.files[0]; if (f && isImage(f) && sel) replacePhoto(plan[sel.si].photos[sel.j], f); e.target.value = ''; };
+addEventListener('keydown', e => { if (e.key === 'Escape' && sel && !e.target.matches('input, select, textarea')) select(-1); });
 
 // ---------- Captions & transitions lists ----------
 function renderCaptions() {
@@ -530,6 +599,7 @@ function frame(now) {
     $('#timeNow').textContent = fmt(elapsed); $('#timeTotal').textContent = fmt(tm.total);
     $('#fill').style.width = tm.total ? elapsed / tm.total * 100 + '%' : 0;
     $('#slideInd').textContent = plan.length ? `Slide ${currentSlide + 1}/${plan.length}` : '';
+    markTimeline(); updateSel();
   }
   requestAnimationFrame(frame);
 }
@@ -673,7 +743,7 @@ addEventListener('dragover', e => { e.preventDefault(); document.body.classList.
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
 addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); addFiles(e.dataTransfer.files); });
 addEventListener('keydown', e => {
-  if (e.target.matches('input, select, textarea') || recorder || dlg.open || photoDlg.open) return;
+  if (e.target.matches('input, select, textarea') || recorder || dlg.open) return;
   if (e.code === 'Space') { e.preventDefault(); playing ? pause() : play(); }
   if (e.key === 'f') $('#fsBtn').click();
 });

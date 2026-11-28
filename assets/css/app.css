@@ -387,16 +387,6 @@ body.recording .track-fill { background: linear-gradient(90deg, var(--danger), v
 .dlg-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
 .dlg-foot code { font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: var(--surface-3); }
 @media (max-width: 600px) { .dlg-grid { grid-template-columns: 1fr; } }
-/* Photo editor: each box has the frame's own aspect, so the crop matches the video */
-.pe-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; }
-.pe-item { display: grid; gap: 8px; align-content: start; justify-items: center; }
-.pe-box { position: relative; overflow: hidden; width: min(100%, calc(52vh * var(--ar))); aspect-ratio: var(--ar); border-radius: 10px;
-  background: #000; cursor: grab; touch-action: none; outline: 1px solid var(--border); }
-.pe-box:active { cursor: grabbing; }
-.pe-box img { position: absolute; max-width: none; user-select: none; pointer-events: none; }
-.pe-row { display: flex; gap: 6px; align-items: center; width: 100%; flex-wrap: wrap; }
-.pe-row .range { flex: 1; min-width: 120px; }
-body.recording #editBtn { opacity: .4; pointer-events: none; }
 
 /* ---------- Toasts ---------- */
 .toasts { position: fixed; right: 20px; bottom: 92px; display: grid; gap: 8px; z-index: 20; width: min(380px, calc(100vw - 32px)); }
@@ -509,3 +499,34 @@ body.pseudo-fs { overflow: hidden; }
   .topbar { position: sticky; top: 0; z-index: 30; padding-top: env(safe-area-inset-top); height: calc(60px + env(safe-area-inset-top)); }
   .tp-group { gap: 8px; }
 }
+
+/* ---------- Timeline: a strip of slide tiles under the stage ---------- */
+.stage { grid-template-rows: minmax(0, 1fr) auto; gap: 12px; }
+.screen { width: min(100%, calc((100cqh - 96px) * var(--ar, 1.7778))); }
+.timeline { position: relative; justify-self: stretch; display: flex; gap: 8px; height: 84px; overflow-x: auto; overflow-y: hidden; padding: 4px 2px; }
+.tl-item { flex: none; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 3px; height: 100%; padding: 3px; border-radius: 10px; cursor: pointer;
+  border: 1.5px solid var(--border); background: var(--surface); color: var(--muted); }
+.tl-item:hover { border-color: var(--border-strong); }
+.tl-item.is-on { border-color: var(--brand); color: var(--brand); box-shadow: 0 0 0 2px var(--brand-soft); }
+.tl-ph { display: flex; gap: 2px; min-height: 0; border-radius: 6px; overflow: hidden; background: var(--stage); }
+.tl-ph img { height: 100%; width: 40px; object-fit: cover; display: block; }
+.tl-ph img:only-child { width: 82px; }
+.tl-item small { font-size: 11px; line-height: 1; font-weight: 600; font-variant-numeric: tabular-nums; }
+body.recording .timeline { opacity: .55; pointer-events: none; }
+@media (max-width: 900px) { .screen { width: min(100%, calc(64svh * var(--ar, 1.7778))); } .timeline { height: 72px; } }
+
+/* ---------- Editing a photo on the paused stage ---------- */
+.screen.editable canvas { cursor: pointer; }
+.screen.has-sel canvas { cursor: grab; touch-action: none; }
+.screen.has-sel canvas:active { cursor: grabbing; }
+.psel { position: absolute; z-index: 2; pointer-events: none; border: 2px solid #fff; border-radius: 4px; box-shadow: 0 0 0 1px rgba(0, 0, 0, .5), 0 0 0 9999px rgba(0, 0, 0, .25); }
+.pbar { position: absolute; z-index: 3; left: 50%; bottom: 12px; transform: translateX(-50%); display: flex; align-items: center; gap: 6px;
+  padding: 6px 8px; border-radius: 12px; background: color-mix(in srgb, var(--surface) 92%, transparent); box-shadow: var(--shadow-lg);
+  backdrop-filter: blur(8px); width: max-content; max-width: calc(100% - 16px); flex-wrap: wrap; justify-content: center; }
+.pbar[hidden], .psel[hidden] { display: none; }
+.pbar .range { width: 130px; }
+.pbar .btn { height: 32px; padding: 0 10px; font-size: 13px; }
+.edit-hint { position: absolute; z-index: 2; top: 10px; left: 50%; transform: translateX(-50%); padding: 4px 10px; border-radius: 99px; font-size: 12px;
+  white-space: nowrap; color: #f4efe4; background: rgba(14, 15, 20, .55); pointer-events: none; opacity: 0; transition: opacity .2s; }
+.screen.editable:not(.has-sel):hover .edit-hint { opacity: 1; }
+@media (max-width: 520px) { .pbar { bottom: 6px; gap: 4px; padding: 4px 6px; } .pbar .range { width: 84px; } .pbar .btn { padding: 0 8px; font-size: 12px; } }
