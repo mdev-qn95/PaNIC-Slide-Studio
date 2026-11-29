@@ -5,15 +5,15 @@ const esc = s => s.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const STORE_KEY = 'panic-slide:v1', THEME_KEY = 'panic-slide:theme';
 
 let photos = [], plan = [], coverPhoto = null; // coverPhoto: { file } chosen as the opening image, else the first photo
-let playing = false, elapsed = 0, dirty = true, last = performance.now(), playStart = 0, currentSlide = 0;
-const syncClock = () => { playStart = performance.now() - elapsed * 1000; };
+let playing = false, elapsed = 0, dirty = true, last = performance.now(), playStart = 0, currentSlide = 0; // playStart: audio-clock time of video t = 0
+const syncClock = () => { if (actx) playStart = actx.currentTime - elapsed; };
 
 // Everything the viewer can change. Picking a theme (applyTheme) resets the look-related keys to its defaults.
 const opts = {
   style: 'wedding', aspect: 'landscape', collage: true, dur: 5, fitMusic: true,
   frame: 'mix', filter: 'vivid', transitions: STYLES.wedding.transitions.slice(),
   particles: STYLES.wedding.particles.slice(), particleMode: 'continuous', density: 1,
-  showCaptions: true, lyricMode: 'elegant', lyricPos: 'free', title: '', sub: '', end: '',
+  showCaptions: true, title: '', sub: '', end: '',
   sort: 'name',
 };
 const captions = {}; // per theme: [{ top, bottom, on, custom }]
@@ -28,11 +28,11 @@ function loadSaved() {
     return true;
   } catch { return false; }
 }
-// Older saves: "Thôi nôi" (firstbday) is now part of "Sinh nhật", and timeline chapters were removed.
+// Older saves: "Thôi nôi" (firstbday) is now part of "Sinh nhật"; timeline chapters and lyrics were removed.
 function migrate(s) {
   if (!s?.opts) return s;
   if (s.opts.style === 'firstbday') s.opts.style = 'birthday';
-  delete s.opts.milestones; delete s.opts.birthDate;
+  delete s.opts.milestones; delete s.opts.birthDate; delete s.opts.lyricMode; delete s.opts.lyricPos; // lyrics were removed
   const old = s.captions?.firstbday;
   if (old) {
     const base = s.captions.birthday || STYLES.birthday.captions.map(([top, bottom]) => ({ top, bottom, on: true }));
@@ -196,7 +196,7 @@ function applyTheme(key) {
       Object.assign(opts, typed); resetTitleCache(); buildPlan(); syncUI(); saveSoon(); }}), 0);
   }
   Object.assign(opts, { style: key, frame: st.frame, filter: st.filter, transitions: st.transitions.slice(),
-    particles: st.particles.slice(), particleMode: st.particleMode, lyricMode: st.lyric.mode });
+    particles: st.particles.slice(), particleMode: st.particleMode });
   sortPhotos(); evict(Infinity, -1);
   resetParticles(); resetTitleCache(); buildPlan(); syncUI(); loadDefaultMedia(); saveSoon();
 }
@@ -222,17 +222,15 @@ function syncUI() {
   // empty title fields hint at the theme's own sample text
   const sample = STYLES[opts.style].defaults;
   for (const k of ['title', 'sub', 'end']) { const el = $(`[data-opt="${k}"]`); if (el) el.placeholder = 'VD: ' + sample[k]; }
-  renderCaptions(); renderTransitions(); renderParticles(); renderMediaCards(); updateMeta();
+  renderCaptions(); renderTransitions(); renderParticles(); renderSongs(); updateMeta();
 }
 
 // ---------- Photos ----------
 const isImage = f => f.type.startsWith('image/') || /\.(jpe?g|png|webp|gif|avif|bmp|heic)$/i.test(f.name);
 const isAudio = f => f.type.startsWith('audio/') || /\.(mp3|m4a|aac|wav|ogg|flac)$/i.test(f.name);
 function addFiles(list) {
-  const files = [...list], imgs = files.filter(isImage), aud = files.find(isAudio);
-  const subs = files.filter(f => /\.(srt|vtt)$/i.test(f.name)).sort((a, b) => /\.vtt$/i.test(b.name) - /\.vtt$/i.test(a.name))[0];
-  if (subs) subs.text().then(t => loadSubsText(t, subs.name, 'user')); // .vtt preferred: YouTube's carries per-word timing
-  if (aud) setMusic(aud, 'user');
+  const files = [...list], imgs = files.filter(isImage), auds = files.filter(isAudio);
+  if (auds.length) addSongs(auds);
   const proj = files.find(f => /\.json$/i.test(f.name));
   if (proj) importProject(proj);
   if (imgs.length) {
@@ -272,129 +270,107 @@ function renderCover() {
   $('#coverReset').hidden = !coverPhoto;
 }
 
-// ---------- Music & lyrics (theme defaults live in media/<theme>/) ----------
-const audio = new Audio();
-audio.loop = true; // a video longer than the song keeps the music going; times() makes "fit" end on a whole play
-const songTime = t => musicDur ? t % musicDur : t;
-let musicDur = 0, actx, gain, audioDest, music = null, lyricsInfo = null, mediaToken = 0, fileWarned = false;
-audio.onloadedmetadata = () => { musicDur = audio.duration; buildPlan(); elapsed = Math.min(elapsed, times().total); dirty = true; renderMediaCards(); updateMeta(); };
-function setMusic(file, source) {
-  pause();
-  if (audio.src) URL.revokeObjectURL(audio.src);
-  audio.src = URL.createObjectURL(file);
-  music = { name: file.name, source }; musicDur = 0; buildPlan();
-  renderMediaCards();
+// ---------- Music: a playlist played back to back with short crossfades (the theme's default song lives in media/<theme>/) ----------
+// Songs are decoded once into AudioBuffers and scheduled on the AudioContext clock, so the preview, the real-time
+// fallback recorder and the HQ export (an OfflineAudioContext with the same schedule) all sound the same.
+// One "pass" of the playlist lasts musicDur seconds; a longer video repeats the pass, and times() fits whole passes.
+let songs = [], musicDur = 0, actx, gain, audioDest, voices = [], mediaToken = 0, fileWarned = false; // songs: [{ name, source, buf }]
+const XFADE = 1.5; // seconds each song overlaps the next
+function audioCtx() {
+  if (!actx) {
+    actx = new AudioContext();
+    gain = actx.createGain(); audioDest = actx.createMediaStreamDestination(); // gain = master volume, faded at the end
+    gain.connect(actx.destination); gain.connect(audioDest);
+  }
+  return actx;
 }
-function clearMusic() {
-  if (audio.src) { pause(); URL.revokeObjectURL(audio.src); audio.removeAttribute('src'); audio.load(); }
-  music = null; musicDur = 0; buildPlan(); dirty = true; renderMediaCards(); updateMeta();
+function songLayout(list = songs) { // where each song starts inside a pass; every song overlaps the next one (and the next pass) by X
+  const X = list.length ? Math.min(XFADE, ...list.map(s => s.buf.duration / 4)) : 0;
+  let t = 0;
+  const starts = list.map(s => { const a = t; t += s.buf.duration - X; return a; });
+  return { starts, pass: t, X };
 }
-function loadSubsText(text, name, source) {
-  phrases = toPhrases(parseSubs(text));
-  lyricsInfo = phrases.length ? { name, source, song: music?.name } : null;
-  if (!phrases.length) toast('File phụ đề không có nội dung đọc được.', 'warn');
-  dirty = true; renderMediaCards();
+// Plays every song that sounds between video times `from` and `total` into `dest`; video time `from` = context time `at`.
+function scheduleSongs(ctx, dest, from, total, at) {
+  const { starts, pass, X } = songLayout(), out = [];
+  if (!pass) return out;
+  for (let k = Math.floor(from / pass); k * pass < total - 1e-3; k++) songs.forEach((s, i) => {
+    const s0 = k * pass + starts[i], s1 = s0 + s.buf.duration, a = Math.max(from, s0);
+    if (s1 <= from || s0 >= total - 1e-3) return;
+    const fadeIn = k > 0 || i > 0, env = x => clamp(Math.min(fadeIn ? (x - s0) / X : 1, (s1 - x) / X));
+    const src = ctx.createBufferSource(), g = ctx.createGain(), when = x => at + x - from;
+    src.buffer = s.buf; src.connect(g); g.connect(dest);
+    g.gain.setValueAtTime(env(a), when(a));
+    for (const x of [s0 + X, s1 - X, s1]) if (x > a) g.gain.linearRampToValueAtTime(env(x), when(x));
+    src.start(when(a), a - s0);
+    out.push(src);
+  });
+  return out;
 }
-function clearLyrics() { phrases = []; lyricsInfo = null; dirty = true; renderMediaCards(); }
+{ // self-check: two songs and a loop overlap by exactly one crossfade each
+  const fake = d => ({ buf: { duration: d } }), L = songLayout([fake(100), fake(60)]);
+  console.assert(L.X === 1.5 && L.starts[1] === 98.5 && L.pass === 157, 'songLayout', L);
+}
+function stopVoices() { for (const v of voices) try { v.stop(); } catch {} voices = []; }
+function startVoices() { // (re)start the music from `elapsed`, in step with the clock that drives playback
+  stopVoices();
+  if (playing && actx) voices = scheduleSongs(actx, gain, elapsed, times().total, actx.currentTime);
+}
+function setSongs(list) {
+  pause(); songs = list; musicDur = songLayout().pass;
+  buildPlan(); elapsed = Math.min(elapsed, times().total); dirty = true; renderSongs(); updateMeta();
+}
+async function decodeSong(blob) { return audioCtx().decodeAudioData(await blob.arrayBuffer()); }
+async function addSongs(files) {
+  const added = [];
+  for (const f of files) {
+    try { added.push({ name: f.name, source: 'user', buf: await decodeSong(f) }); }
+    catch { toast(`Không đọc được bài "${f.name}"`, 'warn'); }
+  }
+  if (!added.length) return;
+  // the theme's default song makes way for your own music; your own songs are added to the end of the list
+  setSongs(songs.filter(s => s.source === 'user').concat(added));
+  toast(added.length > 1 ? `Đã thêm ${added.length} bài nhạc` : `Đã thêm "${added[0].name}"`, 'ok');
+}
 function warnFileProtocol() {
   if (location.protocol !== 'file:' || fileWarned) return;
   fileWarned = true;
-  toast('Trang đang mở trực tiếp từ ổ đĩa nên không tự nạp được nhạc và phụ đề mặc định. Hãy mở qua web server (xem README).', 'warn', 9000);
+  toast('Trang đang mở trực tiếp từ ổ đĩa nên không tự nạp được nhạc mặc định. Hãy mở qua web server (xem README).', 'warn', 9000);
 }
-async function loadDefaultMedia() {
+async function loadDefaultMedia(force) { // your own playlist stays when the theme changes
   const m = STYLES[opts.style].media, token = ++mediaToken;
-  const get = async url => { const r = await fetch(url); if (!r.ok) throw new Error(r.status); return r; };
-  // your own lyrics stay only while they still belong to the song that will be playing
-  const song = music?.source === 'user' ? music.name : m.music && (m.title || m.music.split('/').pop());
-  if (lyricsInfo?.source === 'user' && lyricsInfo.song !== song) lyricsInfo = null;
-  if (music?.source !== 'user') {
-    if (!m.music) clearMusic();
-    else try {
-      const b = await (await get(m.music)).blob();
-      if (token === mediaToken) setMusic(new File([b], m.title || m.music.split('/').pop(), { type: b.type || 'audio/mp4' }), 'default');
-    } catch { if (token === mediaToken) { clearMusic(); warnFileProtocol(); } }
-  }
-  if (lyricsInfo?.source !== 'user') {
-    if (!m.lyrics) clearLyrics();
-    else try {
-      const text = await (await get(m.lyrics)).text();
-      if (token === mediaToken) loadSubsText(text, 'Phụ đề của bài mặc định', 'default');
-    } catch { if (token === mediaToken) { clearLyrics(); warnFileProtocol(); } }
-  }
+  if (!force && songs.some(s => s.source === 'user')) return renderSongs();
+  if (!m.music) return setSongs([]);
+  renderSongs(true);
+  try {
+    const r = await fetch(m.music);
+    if (!r.ok) throw new Error(r.status);
+    const buf = await decodeSong(await r.blob());
+    if (token === mediaToken) setSongs([{ name: m.title || m.music.split('/').pop(), source: 'default', buf }]);
+  } catch { if (token === mediaToken) { setSongs([]); warnFileProtocol(); } }
 }
-function renderMediaCards() {
-  const m = STYLES[opts.style].media, viaFile = location.protocol === 'file:';
-  const missing = (has, what) => has ? (viaFile ? `Cần mở qua web server để nạp ${what} mặc định` : 'Đang tải…') : `Chủ đề này chưa có ${what} mặc định`;
-  $('#musicName').textContent = music ? music.name : 'Chưa có nhạc';
-  $('#musicMeta').textContent = music ? `${music.source === 'default' ? 'Mặc định của chủ đề' : 'Bạn tải lên'}${musicDur ? ' · ' + fmt(musicDur) : ''}` : missing(m.music, 'nhạc');
-  $('#musicReset').hidden = !(music?.source === 'user' && m.music);
-  $('#musicClear').hidden = !music;
-  $('#lyricsName').textContent = lyricsInfo ? lyricsInfo.name : 'Chưa có phụ đề';
-  $('#lyricsMeta').textContent = lyricsInfo ? `${phrases.length} câu · ${lyricsInfo.source === 'default' ? 'Mặc định của chủ đề' : 'Bạn tải lên'}` : missing(m.lyrics, 'phụ đề');
-  $('#lyricsReset').hidden = !(lyricsInfo?.source === 'user' && m.lyrics);
-  $('#lyricsClear').hidden = !lyricsInfo;
-  $('#fitRow').hidden = !music;
+function renderSongs(loading) {
+  const m = STYLES[opts.style].media, X = songLayout().X;
+  $('#songList').innerHTML = songs.map((s, i) => `<li class="song">
+    <span class="song-n">${i + 1}</span>
+    <div class="media-text"><b>${esc(s.name)}</b><small>${fmt(s.buf.duration)} · ${s.source === 'default' ? 'Mặc định của chủ đề' : 'Bạn tải lên'}</small></div>
+    <div class="song-acts">
+      <button class="icon-btn sm" data-song-up="${i}" aria-label="Chuyển lên" ${i ? '' : 'disabled'}><svg class="ico"><use href="#i-up"/></svg></button>
+      <button class="icon-btn sm" data-song-down="${i}" aria-label="Chuyển xuống" ${i < songs.length - 1 ? '' : 'disabled'}><svg class="ico"><use href="#i-down"/></svg></button>
+      <button class="icon-btn sm" data-song-del="${i}" aria-label="Bỏ bài này"><svg class="ico"><use href="#i-x"/></svg></button>
+    </div></li>`).join('');
+  $('#musicMeta').textContent = songs.length ? `${songs.length} bài · ${fmt(musicDur + X)}`
+    : loading ? 'Đang tải nhạc mặc định…' : m.music ? (location.protocol === 'file:' ? 'Cần mở qua web server để nạp nhạc mặc định' : 'Chưa có nhạc') : 'Chủ đề này chưa có nhạc mặc định';
+  $('#musicReset').hidden = !(m.music && songs.some(s => s.source === 'user'));
+  $('#musicClear').hidden = !songs.length;
+  $('#fitRow').hidden = !songs.length;
 }
-function initAudio() {
-  if (!actx) {
-    actx = new AudioContext();
-    const src = actx.createMediaElementSource(audio);
-    gain = actx.createGain(); audioDest = actx.createMediaStreamDestination();
-    src.connect(gain); gain.connect(actx.destination); gain.connect(audioDest);
-  }
-  actx.resume();
-}
-
-// ---------- Date picker: dd/mm/yyyy, weeks from Monday (the native picker follows the browser locale and can't be styled) ----------
-// ---------- Lyrics editor: fix the words, then re-time them (align to the old timing, or tap along) ----------
-const dlg = $('#lyricsDlg');
-let tap = null; // { lines, starts } while tapping along
-const editorLines = () => $('#lyricsText').value.split('\n').map(l => l.trim()).filter(Boolean);
-function applyWords(words, name) { phrases = toPhrases(words); lyricsInfo = { name, source: 'user', song: music?.name }; dirty = true; renderMediaCards(); }
-function showTap() {
-  const k = tap.starts.length, done = k >= tap.lines.length;
-  $('#tapLine').textContent = done ? 'Bấm khi dòng cuối hát xong' : tap.lines[k];
-  $('#tapNextLine').textContent = done ? '' : tap.lines[k + 1] ?? '(dòng cuối)';
-  $('#tapProg').textContent = `${Math.min(k + 1, tap.lines.length)} / ${tap.lines.length}`;
-  $('#tapNext').textContent = done ? 'Kết thúc' : 'Dòng này bắt đầu';
-}
-function stopTap() { if (tap) audio.pause(); tap = null; $('#tapPanel').hidden = true; }
-$('#lyricsEdit').onclick = () => {
-  $('#lyricsText').value = phrases.map(p => p.words.map(w => w.w).join(' ')).join('\n');
-  $('#alignBtn').disabled = !phrases.length; $('#tapBtn').disabled = !audio.src;
-  stopTap(); pause(); dlg.showModal();
-};
-$('#alignBtn').onclick = () => {
-  const lines = editorLines();
-  if (!lines.length) return toast('Hãy nhập lời bài hát.', 'warn');
-  applyWords(alignLyrics(lines, phrases.flatMap(p => p.words)), 'Phụ đề đã sửa');
-  toast(`Đã căn ${lines.length} dòng theo thời gian cũ. Bấm "Tải file .vtt" để lưu lại.`, 'ok');
-};
-$('#tapBtn').onclick = () => {
-  const lines = editorLines();
-  if (!lines.length) return toast('Hãy dán lời bài hát, mỗi câu một dòng.', 'warn');
-  initAudio(); if (gain) gain.gain.value = 1;
-  audio.currentTime = 0; audio.play().catch(() => {});
-  tap = { lines, starts: [] };
-  $('#tapPanel').hidden = false; showTap(); $('#tapNext').focus();
-};
-$('#tapNext').onclick = () => {
-  if (!tap) return;
-  const t = audio.currentTime;
-  if (tap.starts.length < tap.lines.length) { tap.starts.push(t); return showTap(); }
-  applyWords(tapToWords(tap.lines, tap.starts, t), 'Phụ đề gõ nhịp');
-  toast('Đã đồng bộ xong. Bấm "Tải file .vtt" để lưu lại.', 'ok');
-  stopTap();
-};
-$('#tapStop').onclick = stopTap;
-dlg.addEventListener('close', stopTap);
-$('#vttDownload').onclick = () => {
-  if (!phrases.length) return toast('Chưa có phụ đề để tải.', 'warn');
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([buildVtt(phrases)], { type: 'text/vtt' }));
-  a.download = 'lyrics.vtt'; a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  toast(`Lưu file vào media/${opts.style}/lyrics.vtt để làm phụ đề mặc định của chủ đề.`, 'info', 8000);
+$('#songList').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const list = songs.slice(), i = +(b.dataset.songUp ?? b.dataset.songDown ?? b.dataset.songDel);
+  if (b.dataset.songDel !== undefined) list.splice(i, 1);
+  else { const j = b.dataset.songUp !== undefined ? i - 1 : i + 1; [list[i], list[j]] = [list[j], list[i]]; }
+  setSongs(list);
 };
 
 // ---------- Timeline dock: a time ruler, one clip per slide (width = its duration), the music track and a playhead ----------
@@ -443,9 +419,13 @@ function renderTimeline() {
   let r = '';
   for (let t = 0; t <= tm.total + 1e-6 && plan.length; t += step) r += `<span style="left:${t * pps}px">${fmt(t)}</span>`;
   tlRuler.innerHTML = r;
-  const plays = music && musicDur && plan.length ? Math.ceil(tm.total / musicDur - 1e-6) : 0; // the song loops when the video is longer
-  tlAudio.innerHTML = Array.from({ length: plays }, (_, k) => `<div class="tl-aclip" style="left:${k * musicDur * pps}px;width:${Math.max(4, Math.min(musicDur, tm.total - k * musicDur) * pps - 3)}px">
-    <svg class="ico"><use href="#i-music"/></svg><span>${esc(music.name)}</span></div>`).join('');
+  const L = songLayout(); let a = ''; // every song of every pass, overlapping by the crossfade
+  for (let k = 0; L.pass && plan.length && k * L.pass < tm.total - 1e-3; k++) songs.forEach((sg, i) => {
+    const t0 = k * L.pass + L.starts[i], w = Math.min(sg.buf.duration, tm.total - t0) * pps;
+    if (w > 1) a += `<div class="tl-aclip${i % 2 ? ' alt' : ''}" style="left:${t0 * pps}px;width:${Math.max(4, w - 2)}px" title="${esc(sg.name)}">
+      <svg class="ico"><use href="#i-music"/></svg><span>${esc(sg.name)}</span></div>`;
+  });
+  tlAudio.innerHTML = a;
   tlShown = -1; markTimeline(); placeHead();
 }
 function markTimeline() { // highlight the clip on screen
@@ -591,20 +571,19 @@ function renderParticles() {
 // ---------- Playback ----------
 function play() {
   if (!photos.length) return toast('Hãy thêm ảnh trước.', 'warn');
-  initAudio();
+  audioCtx().resume();
   if (elapsed >= times().total) restart();
-  playing = true; syncClock();
-  if (audio.src) { audio.currentTime = songTime(elapsed); audio.play().catch(() => {}); }
+  playing = true; syncClock(); gain.gain.value = 1; startVoices();
   $('#playIco').setAttribute('href', '#i-pause'); $('#playBtn').setAttribute('aria-label', 'Tạm dừng');
 }
 function pause() {
-  playing = false; audio.pause(); dirty = true;
+  playing = false; stopVoices(); dirty = true;
   $('#playIco').setAttribute('href', '#i-play'); $('#playBtn').setAttribute('aria-label', 'Phát');
 }
-function restart() { elapsed = 0; syncClock(); resetParticles(); if (audio.src) audio.currentTime = 0; if (gain) gain.gain.value = 1; dirty = true; }
+function restart() { elapsed = 0; syncClock(); resetParticles(); if (gain) gain.gain.value = 1; startVoices(); dirty = true; }
 function seek(t) {
   elapsed = clamp(t, 0, times().total); syncClock(); lastBurst = null;
-  if (audio.src && playing) audio.currentTime = songTime(elapsed);
+  if (playing) startVoices();
   dirty = true;
 }
 function onEnded() { pause(); if (recorder) recorder.stop(); }
@@ -613,12 +592,8 @@ function frame(now) {
   const dt = Math.min(.1, (now - last) / 1000); last = now;
   const tm = times();
   if (playing) {
-    elapsed = (now - playStart) / 1000; // wall clock, so dropped frames never drift from the music
-    if (gain) gain.gain.value = clamp((tm.total - elapsed) / 1.5);
-    if (audio.src && musicDur && !audio.paused) {
-      const want = songTime(elapsed), off = Math.abs(audio.currentTime - want);
-      if (off > .25 && off < musicDur - .25 && want > .3 && want < musicDur - .3) audio.currentTime = want;
-    }
+    elapsed = Math.max(0, actx.currentTime - playStart); // the audio clock: picture and music can never drift apart
+    gain.gain.value = clamp((tm.total - elapsed) / 1.5);
     if (elapsed >= tm.total) { elapsed = tm.total; onEnded(); }
   }
   if ((playing || dirty) && !hq) { // the HQ export drives the renderer itself
@@ -645,7 +620,7 @@ const avcCodec = (w, h, fps) => { const r = w * h * fps; // High profile, the lo
 const yieldUI = () => new Promise(r => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); }); // not throttled in background tabs
 const exportChoice = () => ({ res: +$('input[name=xres]:checked').value, fps: +$('input[name=xfps]:checked').value });
 function showExportInfo() {
-  const { res, fps } = exportChoice(), tm = times(), mb = MBPS[res][fps] * tm.total / 8 + (audio.src ? .024 * tm.total : 0);
+  const { res, fps } = exportChoice(), tm = times(), mb = MBPS[res][fps] * tm.total / 8 + (songs.length ? .024 * tm.total : 0);
   const [w, h] = res === 2160 ? [3840, 2160] : [1920, 1080];
   $('#exportInfo').textContent = `${H > W ? h + '×' + w : w + '×' + h} · ${fmt(tm.total)} · khoảng ${mb >= 1000 ? (mb / 1024).toFixed(1) + ' GB' : Math.round(mb) + ' MB'}`;
 }
@@ -657,15 +632,19 @@ function openExport() {
 async function encodeAudio(total) {
   const cfg = { codec: 'mp4a.40.2', sampleRate: AUDIO_RATE, numberOfChannels: 2, bitrate: 192000 };
   if (!(await AudioEncoder.isConfigSupported(cfg)).supported) throw new Error('Trình duyệt không mã hoá được âm thanh AAC');
-  const song = await new OfflineAudioContext(2, 1, AUDIO_RATE).decodeAudioData(await (await fetch(audio.src)).arrayBuffer());
+  // mix the playlist offline with the exact schedule the preview uses, fading out over the last 1.5 s
+  const oc = new OfflineAudioContext(2, Math.ceil(total * AUDIO_RATE), AUDIO_RATE), master = oc.createGain();
+  master.connect(oc.destination);
+  master.gain.setValueAtTime(1, Math.max(0, total - 1.5)); master.gain.linearRampToValueAtTime(0, total);
+  scheduleSongs(oc, master, 0, total, 0);
+  const mix = await oc.startRendering();
   const packets = []; let err = null;
   const enc = new AudioEncoder({ output: c => { const d = new Uint8Array(c.byteLength); c.copyTo(d); packets.push(d); }, error: e => err = e });
   enc.configure(cfg);
-  // the song loops for as long as the video runs and fades out over the last 1.5 s, like the live preview
-  const N = Math.round(total * AUDIO_RATE), L = song.length, ch = [0, 1].map(k => song.getChannelData(Math.min(k, song.numberOfChannels - 1)));
+  const N = mix.length, ch = [mix.getChannelData(0), mix.getChannelData(1)];
   for (let s0 = 0; s0 < N && !hq.cancel; s0 += AUDIO_RATE) {
     const n = Math.min(AUDIO_RATE, N - s0), buf = new Float32Array(n * 2);
-    for (let i = 0; i < n; i++) { const s = s0 + i, g = clamp((N - s) / (AUDIO_RATE * 1.5)); buf[i] = ch[0][s % L] * g; buf[n + i] = ch[1][s % L] * g; }
+    buf.set(ch[0].subarray(s0, s0 + n)); buf.set(ch[1].subarray(s0, s0 + n), n);
     const ad = new AudioData({ format: 'f32-planar', sampleRate: AUDIO_RATE, numberOfFrames: n, numberOfChannels: 2, timestamp: s0 * 1e6 / AUDIO_RATE, data: buf });
     enc.encode(ad); ad.close();
   }
@@ -686,7 +665,7 @@ async function exportHQ() {
     const vcfg = { codec: avcCodec(w, h, fps), width: w, height: h, bitrate: MBPS[res][fps] * 1e6, framerate: fps, avc: { format: 'avc' }, latencyMode: 'quality' };
     if (!(await VideoEncoder.isConfigSupported(vcfg)).supported) throw new Error(`Máy này không mã hoá được video ${res === 2160 ? '4K' : '1080p'} ${fps} fps, hãy chọn mức thấp hơn`);
     msg.textContent = 'Đang chuẩn bị âm thanh…';
-    const aud = audio.src ? await encodeAudio(tm.total) : null;
+    const aud = songs.length ? await encodeAudio(tm.total) : null;
     venc = new VideoEncoder({ error: e => err = e, output: (c, meta) => {
       const d = new Uint8Array(c.byteLength); c.copyTo(d); video.push({ data: d, key: c.type === 'key' });
       const ds = meta?.decoderConfig?.description;
@@ -740,9 +719,9 @@ function recordRealtime() {
   const mime = ['video/mp4;codecs=avc1.640028,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm']
     .find(m => MediaRecorder.isTypeSupported(m));
   if (!mime) return toast('Trình duyệt này không hỗ trợ ghi video. Hãy dùng Chrome hoặc Edge.', 'warn');
-  initAudio();
+  audioCtx();
   const stream = canvas.captureStream(30);
-  if (audio.src) audioDest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  if (songs.length) audioDest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
   const chunks = [];
   recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 16e6 });
   recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
@@ -790,8 +769,7 @@ for (const el of $$('[data-opt]')) {
 }
 
 $('#photoInput').onchange = e => { addFiles(e.target.files); e.target.value = ''; };
-$('#musicInput').onchange = e => { if (e.target.files[0]) setMusic(e.target.files[0], 'user'); e.target.value = ''; };
-$('#lyricsInput').onchange = e => { const f = e.target.files[0]; if (f) f.text().then(t => loadSubsText(t, f.name, 'user')); e.target.value = ''; };
+$('#musicInput').onchange = e => { const f = [...e.target.files].filter(isAudio); if (f.length) addSongs(f); e.target.value = ''; };
 $('#addPhotos').onclick = () => $('#photoInput').click();
 $('#openProject').onclick = () => $('#projectInput').click();
 $('#projectInput').onchange = e => { if (e.target.files[0]) importProject(e.target.files[0]); e.target.value = ''; };
@@ -801,11 +779,8 @@ $('#coverPick').onclick = () => $('#coverInput').click();
 $('#coverInput').onchange = e => { const f = e.target.files[0]; if (f && isImage(f)) setCover(f); e.target.value = ''; };
 $('#coverReset').onclick = () => setCover(null);
 $('#musicPick').onclick = () => $('#musicInput').click();
-$('#lyricsPick').onclick = () => $('#lyricsInput').click();
-$('#musicClear').onclick = clearMusic;
-$('#lyricsClear').onclick = clearLyrics;
-$('#musicReset').onclick = () => { music = null; loadDefaultMedia(); };
-$('#lyricsReset').onclick = () => { lyricsInfo = null; loadDefaultMedia(); };
+$('#musicClear').onclick = () => setSongs([]);
+$('#musicReset').onclick = () => loadDefaultMedia(true);
 
 
 $('#capList').onchange = e => {
@@ -861,7 +836,7 @@ $('#exportBtn').onclick = openExport;
 $('#cancelRec').onclick = abortRec;
 
 addEventListener('keydown', e => {
-  if (e.target.matches('input, select, textarea') || busy() || dlg.open || exportDlg.open) return;
+  if (e.target.matches('input, select, textarea') || busy() || exportDlg.open) return;
   if (e.code === 'Space') { e.preventDefault(); playing ? pause() : play(); }
   if (e.key === 'f') $('#fsBtn').click();
   if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && plan.length) { // previous / next slide
@@ -877,6 +852,6 @@ setAspect(opts.aspect);
 if (restored) { buildPlan(); syncUI(); loadDefaultMedia(); } else applyTheme('wedding');
 if (glError) toast('Lỗi đồ hoạ: ' + glError, 'warn', 10000);
 // Canvas text only triggers a font download on first use, so fetch every font up front.
-Promise.all(Object.values(STYLES).flatMap(s => [s.title.font(40), s.sub.font(40), s.cap.top(40), s.cap.bottom(40), s.lyric.font(40)])
+Promise.all(Object.values(STYLES).flatMap(s => [s.title.font(40), s.sub.font(40), s.cap.top(40), s.cap.bottom(40)])
   .map(f => document.fonts.load(f, 'Aa Ắ ệ'))).catch(() => {}).then(() => { resetTitleCache(); clearCaps(); dirty = true; });
 requestAnimationFrame(frame);

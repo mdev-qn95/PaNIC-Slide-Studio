@@ -335,7 +335,7 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: co
 .empty-ico { display: grid; place-items: center; width: 64px; height: 64px; border-radius: 18px; background: var(--brand-grad); color: #fff; margin-bottom: 8px; box-shadow: 0 16px 40px -12px rgba(120, 25, 35, .8); }
 .empty-ico .ico { width: 28px; height: 28px; }
 
-/* ---------- Dialog (lyrics editor) ---------- */
+/* ---------- Dialogs ---------- */
 .dialog {
   width: min(720px, calc(100vw - 32px)); max-height: calc(100vh - 48px); padding: 22px; border: 1px solid var(--border);
   border-radius: 18px; background: var(--surface); color: var(--text); box-shadow: var(--shadow-lg);
@@ -345,20 +345,8 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: co
 .dialog::backdrop { background: rgba(14, 15, 20, .65); backdrop-filter: blur(4px); }
 .dlg-head { display: flex; align-items: center; justify-content: space-between; margin: 0; }
 .dlg-head h3 { margin: 0; font-size: 17px; }
-.textarea { height: auto; min-height: 220px; padding: 12px; resize: vertical; line-height: 1.6; font-size: 14px; }
-.dlg-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.dlg-opt { display: grid; gap: 6px; align-content: start; padding: 14px; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
-.dlg-opt small { color: var(--subtle); font-size: 12px; line-height: 1.45; }
-.dlg-opt .btn { justify-self: start; margin-top: 4px; }
 .btn:disabled { opacity: .45; pointer-events: none; }
-.tap { display: grid; gap: 6px; justify-items: center; text-align: center; padding: 18px; border-radius: 14px; background: var(--brand-soft); border: 1px solid color-mix(in srgb, var(--brand) 40%, transparent); }
-.tap b { font-size: 20px; line-height: 1.35; }
-.tap small { color: var(--muted); }
-.tap-prog { font-size: 12px; font-weight: 700; color: var(--brand); font-variant-numeric: tabular-nums; }
-.tap-row { display: flex; gap: 8px; margin-top: 6px; }
 .dlg-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
-.dlg-foot code { font-size: 11.5px; padding: 1px 5px; border-radius: 5px; background: var(--surface-3); }
-@media (max-width: 600px) { .dlg-grid { grid-template-columns: 1fr; } }
 
 /* ---------- Toasts ---------- */
 .toasts { position: fixed; right: 20px; bottom: 92px; display: grid; gap: 8px; z-index: 20; width: min(380px, calc(100vw - 32px)); }
@@ -395,7 +383,6 @@ canvas { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: co
 .brand-name span { font: 500 15px var(--sans); letter-spacing: 0; color: var(--text); margin-left: 4px; }
 .card-head h3, .dlg-head h3 { font: 500 17px/1.2 var(--serif); letter-spacing: -.005em; font-variation-settings: "opsz" 36; }
 .stats b { font-family: var(--serif); font-weight: 600; font-variant-numeric: lining-nums tabular-nums; }
-.tap b { font-family: var(--serif); font-weight: 500; }
 .empty b { font: 500 30px/1.15 var(--serif); letter-spacing: -.015em; color: #f4efe4; font-variation-settings: "opsz" 72; }
 .empty span { max-width: 34em; line-height: 1.6; }
 .btn-primary, .play-btn, .drop-ico, .empty-ico, .pill.is-active { color: var(--brand-ink, #fff8ea); }
@@ -579,3 +566,15 @@ body.recording .sidebar, body.recording .dock-body { opacity: .55; pointer-event
   #exportBtn, #cancelRec { width: 40px; padding: 0; }
   .tl-zoom, .slide-ind { display: none; }
 }
+
+/* ---------- Music playlist ---------- */
+.song-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.song-list:empty { display: none; }
+.song { display: flex; align-items: center; gap: 10px; min-width: 0; padding: 8px 8px 8px 10px; border-radius: 10px; background: var(--surface); border: 1px solid var(--border); }
+.song-n { display: grid; place-items: center; width: 26px; height: 26px; flex: none; border-radius: 8px; font-size: 12px; font-weight: 700;
+  background: color-mix(in srgb, var(--ok) 16%, transparent); color: color-mix(in srgb, var(--ok) 85%, var(--text)); }
+.song .media-text { flex: 1; }
+.song-acts { display: flex; gap: 2px; flex: none; }
+.song-acts .icon-btn { border-color: transparent; background: transparent; }
+.song-acts .icon-btn:disabled { opacity: .3; pointer-events: none; }
+.tl-aclip.alt { filter: hue-rotate(40deg); }

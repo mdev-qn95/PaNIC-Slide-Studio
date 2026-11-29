@@ -439,10 +439,10 @@ function drawSlide(si, lt, k) {
       shine: st.shine ? clamp((lt - 1.5 - j * .15) / 1.1) : -1 });
   });
   if (!s.cap) return;
-  // caption sits just under the frames, shrinking if needed to clear the bottom lyrics band
+  // caption sits just under the frames, shrinking if needed to stay on screen
   const cap = captionTex(si), cq = clamp((lt - .5 - rects.length * .18) / 1.4);
   const framesBottom = Math.max(...rects.map(r => r[1] + r[3])) * H + 4 * unit;
-  const avail = H - framesBottom - lyricBand() - 6 * unit, f = Math.min(1, avail / cap.h);
+  const avail = H - framesBottom - 6 * unit, f = Math.min(1, avail / cap.h);
   layer({ mode: 1, tex: cap.tex, iw: cap.w, ih: cap.h, cx: W / 2, cy: framesBottom + cap.h * f / 2 + (1 - easeOut(cq)) * 20 * unit,
     w: cap.w * f, h: cap.h * f, alpha: clamp(cq * 1.5), reveal: easeOut(cq) });
 }

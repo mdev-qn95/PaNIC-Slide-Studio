@@ -5,7 +5,7 @@
 const STYLES = {
   wedding: {
     label: 'Cưới', icon: '💍',
-    media: { music: 'media/wedding/song.m4a', lyrics: null, title: 'Em đồng ý (I do) — Đức Phúc × 911' }, // add lyrics.vtt here once synced
+    media: { music: 'media/wedding/song.m4a', title: 'Em đồng ý (I do) — Đức Phúc × 911' },
     transitions: [14, 8, 5, 15, 0, 2, 4, 1],
     particles: ['petals', 'hearts', 'sparkles'], particleMode: 'continuous',
     frame: 'mix', filter: 'vivid', frameColor: [1, 1, 1],
@@ -14,7 +14,6 @@ const STYLES = {
     title: { font: s => `700 ${s}px "Dancing Script"`, size: 150, color: '#fffaf3' },
     sub: { font: s => `500 ${s}px "Playfair Display"`, size: 42, color: '#f6dcc4', spacing: 6 },
     cap: { top: s => `300 ${s}px "Be Vietnam Pro"`, bottom: s => `700 ${s}px "Dancing Script"`, color: '#fffaf3', color2: '#fffaf3' },
-    lyric: { mode: 'elegant', font: s => `700 ${s}px "Dancing Script"`, color: '#fffaf3' },
     captions: [['Just', 'married'], ['Always &', 'forever'], ['Written', 'in the stars'], ['Our', 'love story'],
       ['Happily', 'ever after'], ['Mãi mãi', 'bên nhau'], ['Ngày', 'chung đôi'], ['Two hearts', 'one love']],
     defaults: { title: 'Phú & Thanh', sub: 'LỄ THÀNH HÔN · 16.06.2024', end: 'Trăm năm hạnh phúc' },
@@ -22,7 +21,7 @@ const STYLES = {
   },
   birthday: {
     label: 'Sinh nhật', icon: '🎂',
-    media: { music: 'media/birthday/song.m4a', lyrics: 'media/birthday/lyrics.vtt', title: 'Đây là bài hát sinh nhật' },
+    media: { music: 'media/birthday/song.m4a', title: 'Đây là bài hát sinh nhật' },
     transitions: [9, 6, 12, 7, 13, 11, 3, 16],
     particles: ['confetti', 'balloons', 'sparkles'], particleMode: 'accent',
     frame: 'mix', filter: 'vivid', frameColor: [1, 1, 1],
@@ -31,7 +30,6 @@ const STYLES = {
     title: { font: s => `800 ${s}px "Baloo 2"`, size: 150, color: '#fff' },
     sub: { font: s => `600 ${s}px "Baloo 2"`, size: 52, color: '#fff3b0', spacing: 2 },
     cap: { top: s => `600 ${s}px "Baloo 2"`, bottom: s => `800 ${s}px "Baloo 2"`, color: '#ffffff', color2: '#ffd84d' },
-    lyric: { mode: 'sticker', font: s => `800 ${s}px "Baloo 2"`, color: '#ffffff' },
     // also covers first birthdays (thôi nôi), which used to be a separate theme
     captions: [['Happy', 'day!'], ['Make a', 'wish'], ['Sweet', 'moments'], ['Party', 'time'], ['Chúc mừng', 'sinh nhật'],
       ['Thêm một', 'tuổi mới'], ['Cười', 'thật tươi'], ['Hello', 'one year!'], ['Hello', 'world!'], ['One year', 'of love'],
@@ -42,7 +40,7 @@ const STYLES = {
   },
   memory: {
     label: 'Kỷ niệm', icon: '📷',
-    media: { music: null, lyrics: null, title: '' },
+    media: { music: null, title: '' },
     transitions: [10, 14, 5, 13, 0, 2, 10, 4],
     particles: ['dust', 'bokeh'], particleMode: 'continuous',
     frame: 'mix', filter: 'vivid', frameColor: [.97, .95, .9],
@@ -51,7 +49,6 @@ const STYLES = {
     title: { font: s => `italic 500 ${s}px "Playfair Display"`, size: 120, color: '#f7eedf' },
     sub: { font: s => `400 ${s}px "Be Vietnam Pro"`, size: 40, color: '#e6d6bd', spacing: 8 },
     cap: { top: s => `300 ${s}px "Be Vietnam Pro"`, bottom: s => `italic 500 ${s}px "Playfair Display"`, color: '#f7eedf', color2: '#f7eedf' },
-    lyric: { mode: 'elegant', font: s => `italic 500 ${s}px "Playfair Display"`, color: '#f7eedf' },
     captions: [['Our', 'story'], ['Remember', 'when'], ['Những ngày', 'xưa ấy'], ['Forever', 'family'],
       ['Kỷ niệm', 'đong đầy'], ['Thương', 'nhớ mãi']],
     defaults: { title: 'Gia đình mình', sub: 'NHỮNG NĂM THÁNG ĐÃ QUA', end: 'Thương nhớ mãi' },
@@ -111,7 +108,6 @@ const LAYOUTS = {
 
 const POP = ['#ff5d8f', '#ffd84d', '#5ce1e6', '#b69cff', '#7ee081'];
 const PETAL = ['#ffd6e0', '#ffc2d1', '#fff0f3', '#f8b4c4', '#fde2e4'];
-const LYRIC_PALETTES = [['#ec5a1e', '#1f6e30'], ['#e2336b', '#2563c9'], ['#7b3fe4', '#f08a00'], ['#0f8f8a', '#e8501c']];
 
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const easeInOut = x => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;

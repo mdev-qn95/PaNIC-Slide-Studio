@@ -1,8 +1,7 @@
-// 2D overlay drawn on top of the slides every frame: particles, opening/closing titles and lyrics.
+// 2D overlay drawn on top of the slides every frame: particles and the opening/closing titles.
 
 const ov = document.createElement('canvas');
 const ctx = ov.getContext('2d');
-let phrases = [];
 
 function drawOverlay(t, dt, tm, i) {
   ctx.clearRect(0, 0, W, H);
@@ -14,7 +13,6 @@ function drawOverlay(t, dt, tm, i) {
   const st = STYLES[opts.style];
   drawIntro(st, opts.title, opts.sub, t, introDur);
   drawText(st, opts.end, '', t - outroStart, 1e9);
-  drawLyrics(songTime(t)); // lyrics follow the song, which loops when the video is longer
 }
 const themeColors = () => STYLES[opts.style].colors || POP;
 
@@ -431,122 +429,3 @@ function introVintage(st, title, sub, t, out) {
   }
 }
 
-// ---------- Lyrics ----------
-// "bottom" keeps every lyric style in one line on a band along the bottom edge, so it never covers the photos' middle.
-const lyricsAtBottom = () => opts.lyricPos === 'bottom' && opts.lyricMode !== 'off' && phrases.length > 0;
-const lyricBand = () => lyricsAtBottom() ? Math.min(W, H) * .11 : 0;
-function bottomScrim(a) {
-  const b = lyricBand(), g = ctx.createLinearGradient(0, H - b * 1.7, 0, H);
-  g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(0,0,0,${.5 * a})`);
-  ctx.fillStyle = g; ctx.fillRect(0, H - b * 1.7, W, b * 1.7);
-}
-function drawSticker(ph, t, k) { // chunky slanted words that pop in as they are sung, last word(s) blown up
-  const u = Math.min(W, H), portrait = H > W, bottom = lyricsAtBottom(), font = s => `800 ${s}px "Baloo 2"`;
-  const base = u * (bottom ? .058 : portrait ? .1 : .105);
-  const ws = ph.words.map(w => ({ ...w, w: w.w.toLocaleUpperCase('vi') }));
-  const ne = bottom ? 0 : ws.length >= 3 && ws.at(-1).w.length + ws.at(-2).w.length <= 9 ? 2 : 1, lines = [];
-  if (bottom) bottomScrim(clamp((ph.end - t) / .3) * clamp((t - ph.start) / .25));
-  for (const w of ws.slice(0, ws.length - ne)) {
-    const l = lines.at(-1);
-    if (l && (bottom || l.ws.reduce((n, x) => n + x.w.length + 1, 0) + w.w.length <= 13)) l.ws.push(w); else lines.push({ ws: [w], size: base });
-  }
-  for (const w of ws.slice(ws.length - ne)) lines.push({ ws: [w], size: base * 1.6, big: true });
-  if (bottom) lines[0].ws.at(-1).last = true; // one line: only the last word takes the accent colour
-  const pals = STYLES[opts.style].lyric.palettes || LYRIC_PALETTES, v = k % 4, [c1, c2] = pals[k % pals.length];
-  const align = portrait || bottom ? 'center' : ['left', 'right', 'center', 'center'][v];
-  const maxW = portrait || bottom ? W * .9 : align === 'center' ? W * .8 : W * .5;
-  for (const l of lines) {
-    ctx.font = font(l.size); l.w = ctx.measureText(l.ws.map(x => x.w).join(' ')).width;
-    if (l.w > maxW) { l.size *= maxW / l.w; l.w = maxW; }
-  }
-  const lh = l => l.size * 1.12, out = clamp((ph.end - t) / .3);
-  const cy = bottom ? H - lyricBand() / 2 : H * (portrait ? [.3, .62, .45, .5][v] : .5);
-  let y = cy - lines.reduce((n, l) => n + lh(l), 0) / 2;
-  ctx.save();
-  ctx.translate(W / 2, cy); ctx.rotate(v === 2 && !bottom ? -.06 : 0); ctx.scale(.9 + .1 * out, .9 + .1 * out); ctx.translate(-W / 2, -cy);
-  ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  lines.forEach((l, li) => {
-    y += lh(l) / 2;
-    const indent = align === 'center' ? 0 : li * l.size * (l.big ? .25 : .12);
-    let x = align === 'left' ? W * .06 + indent : align === 'right' ? W * .94 - l.w - indent : W / 2 - l.w / 2;
-    ctx.font = font(l.size);
-    const sp = ctx.measureText(' ').width;
-    for (const w of l.ws) {
-      const ww = ctx.measureText(w.w).width, p = clamp((t - w.t + .06) / .35);
-      if (p > 0) {
-        ctx.save();
-        ctx.translate(x + ww / 2, y); ctx.rotate((1 - p) * -.3);
-        const s = easeOutBack(p); ctx.scale(s, s); ctx.transform(1, 0, -.16, 1, 0, 0);
-        ctx.globalAlpha = out * Math.min(1, p * 2);
-        ctx.lineWidth = l.size * .16; ctx.strokeStyle = '#fff';
-        ctx.shadowColor = 'rgba(0,0,0,.3)'; ctx.shadowBlur = l.size * .15; ctx.shadowOffsetY = l.size * .05;
-        ctx.strokeText(w.w, 0, 0);
-        ctx.shadowColor = 'transparent'; ctx.fillStyle = l.big || w.last ? c2 : c1; ctx.fillText(w.w, 0, 0);
-        ctx.restore();
-      }
-      x += ww + sp;
-    }
-    y += lh(l) / 2;
-  });
-  ctx.restore();
-}
-function drawKaraoke(ph, t) { // whole line on a pill, sung part fills with colour word by word
-  const u = Math.min(W, H), ws = ph.words, font = s => `800 ${s}px "Baloo 2"`, bottom = lyricsAtBottom();
-  let size = u * (bottom ? .05 : .06);
-  ctx.font = font(size);
-  let tw = ctx.measureText(ws.map(w => w.w).join(' ')).width;
-  if (tw > W * .9) { size *= W * .9 / tw; ctx.font = font(size); tw = W * .9; }
-  const a = clamp((t - ph.start) / .25) * clamp((ph.end - t) / .25), y = bottom ? H - lyricBand() / 2 : H * .72, sp = ctx.measureText(' ').width;
-  ctx.save();
-  ctx.globalAlpha = a; ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.lineJoin = 'round';
-  ctx.fillStyle = 'rgba(0,0,0,.35)';
-  ctx.beginPath(); ctx.roundRect(W / 2 - tw / 2 - size * .6, y - size * .8, tw + size * 1.2, size * 1.6, size * .8); ctx.fill();
-  let x = W / 2 - tw / 2;
-  ws.forEach((w, j) => {
-    const ww = ctx.measureText(w.w).width, next = ws[j + 1]?.t ?? w.t + .6, f = clamp((t - w.t) / clamp(next - w.t, .15, 1.2));
-    ctx.lineWidth = size * .14; ctx.strokeStyle = 'rgba(0,0,0,.7)'; ctx.strokeText(w.w, x, y);
-    ctx.fillStyle = '#fff'; ctx.fillText(w.w, x, y);
-    if (f > 0) {
-      ctx.save(); ctx.beginPath(); ctx.rect(x - 2, y - size, ww * f + 2, size * 2); ctx.clip();
-      ctx.fillStyle = '#ffd84d'; ctx.fillText(w.w, x, y); ctx.restore();
-    }
-    x += ww + sp;
-  });
-  ctx.restore();
-}
-function drawElegant(ph, t, st) { // words drift up out of a soft blur, in the theme's script font
-  const u = Math.min(W, H), ws = ph.words, font = st.lyric.font, width = l => ctx.measureText(l.map(w => w.w).join(' ')).width;
-  const bottom = lyricsAtBottom();
-  let size = u * (bottom ? .06 : .09);
-  ctx.font = font(size);
-  const mid = Math.ceil(ws.length / 2), lines = !bottom && width(ws) > W * .86 ? [ws.slice(0, mid), ws.slice(mid)] : [ws];
-  const widest = Math.max(...lines.map(width));
-  if (widest > W * .86) { size *= W * .86 / widest; ctx.font = font(size); }
-  const out = clamp((ph.end - t) / .5), sp = ctx.measureText(' ').width;
-  const y0 = bottom ? H - lyricBand() / 2 : H * .74 - (lines.length - 1) * size * .6;
-  if (bottom) bottomScrim(out * clamp((t - ph.start) / .3));
-  ctx.save();
-  ctx.textAlign = 'left'; ctx.textBaseline = 'middle'; ctx.fillStyle = st.lyric.color;
-  ctx.shadowColor = 'rgba(0,0,0,.6)'; ctx.shadowBlur = size * .3;
-  lines.forEach((l, li) => {
-    let x = W / 2 - width(l) / 2;
-    for (const w of l) {
-      const ww = ctx.measureText(w.w).width, p = clamp((t - w.t + .1) / .6), e = easeOut(p);
-      if (p > 0) {
-        ctx.globalAlpha = out * p; ctx.filter = `blur(${(1 - e) * 6}px)`;
-        ctx.fillText(w.w, x, y0 + li * size * 1.2 + (1 - e) * size * .25);
-      }
-      x += ww + sp;
-    }
-  });
-  ctx.restore();
-}
-function drawLyrics(t) {
-  if (!phrases.length || opts.lyricMode === 'off') return;
-  let k = -1;
-  for (let j = 0; j < phrases.length && phrases[j].start <= t; j++) k = j;
-  if (k < 0 || t >= phrases[k].end) return;
-  if (opts.lyricMode === 'sticker') drawSticker(phrases[k], t, k);
-  else if (opts.lyricMode === 'karaoke') drawKaraoke(phrases[k], t);
-  else drawElegant(phrases[k], t, STYLES[opts.style]);
-}

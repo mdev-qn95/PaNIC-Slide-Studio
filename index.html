@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>PaNIC Slide Studio — Slideshow ảnh có hiệu ứng</title>
-<meta name="description" content="Tạo slideshow ảnh cưới, sinh nhật, kỷ niệm với chuyển cảnh điện ảnh, slide ghép ảnh, nhạc nền và phụ đề karaoke. Xuất video MP4 ngay trên trình duyệt, ảnh không rời khỏi máy bạn.">
+<meta name="description" content="Tạo slideshow ảnh cưới, sinh nhật, kỷ niệm với chuyển cảnh điện ảnh, slide ghép ảnh, nhạc nền nhiều bài nối tiếp. Xuất video MP4 ngay trên trình duyệt, ảnh không rời khỏi máy bạn.">
 <meta name="theme-color" content="#efefe9" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#14161c" media="(prefers-color-scheme: dark)">
 <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml"><link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="PaNIC Slide Studio">
 <meta property="og:title" content="PaNIC Slide Studio — Slideshow ảnh có hiệu ứng">
-<meta property="og:description" content="Ảnh cưới, sinh nhật, kỷ niệm thành video điện ảnh: chuyển cảnh, slide ghép ảnh, nhạc và phụ đề karaoke. Xuất MP4 ngay trên trình duyệt.">
+<meta property="og:description" content="Ảnh cưới, sinh nhật, kỷ niệm thành video điện ảnh: chuyển cảnh, slide ghép ảnh và nhạc nền. Xuất MP4 ngay trên trình duyệt.">
 <meta property="og:url" content="https://panic-slide-studio.vercel.app/">
 <meta property="og:image" content="https://panic-slide-studio.vercel.app/assets/img/og-cover.png?v=3">
 <meta property="og:image:width" content="1200">
@@ -23,7 +23,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Baloo+2:wght@600;800&family=Be+Vietnam+Pro:wght@300;400;500;600;700&family=Dancing+Script:wght@700&family=Playfair+Display:ital,wght@0,500;1,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="assets/css/app.css?v=9">
+<link rel="stylesheet" href="assets/css/app.css?v=10">
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="default">
@@ -57,6 +57,8 @@
   <symbol id="i-chev-l" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
   <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
   <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><path d="M8 2v4M16 2v4M3 10h18"/></symbol>
+  <symbol id="i-up" viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></symbol>
+  <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
   <symbol id="i-zoom" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5M8 11h6M11 8v6"/></symbol>
   <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3"/><path d="M7 3v18M17 3v18M3 8h4M3 16h4M17 8h4M17 16h4M3 12h18"/></symbol>
 </svg>
@@ -93,7 +95,7 @@
           <label class="drop" for="photoInput">
             <span class="drop-ico"><svg class="ico"><use href="#i-upload"/></svg></span>
             <b>Kéo thả ảnh vào đây</b>
-            <small>hoặc bấm để chọn · JPG, PNG, WEBP · có thể thả cả nhạc và phụ đề</small>
+            <small>hoặc bấm để chọn · JPG, PNG, WEBP · có thể thả cả file nhạc</small>
           </label>
           <div class="stats" id="photoStats" hidden>
             <div><b id="statPhotos">0</b><small>ảnh</small></div>
@@ -128,31 +130,14 @@
         </div>
 
         <div class="card">
-          <div class="card-head"><h3>Nhạc nền</h3></div>
-          <div class="media-row">
-            <span class="media-ico"><svg class="ico"><use href="#i-music"/></svg></span>
-            <div class="media-text"><b id="musicName">Chưa có nhạc</b><small id="musicMeta"></small></div>
-          </div>
+          <div class="card-head"><h3>Nhạc nền</h3><span class="badge" id="musicMeta"></span></div>
+          <ol class="song-list" id="songList"></ol>
           <div class="card-actions">
-            <button class="btn btn-soft" id="musicPick"><svg class="ico"><use href="#i-upload"/></svg>Chọn nhạc khác</button>
-            <button class="btn btn-ghost" id="musicReset" hidden><svg class="ico"><use href="#i-undo"/></svg>Mặc định</button>
-            <button class="icon-btn" id="musicClear" aria-label="Bỏ nhạc" hidden><svg class="ico"><use href="#i-x"/></svg></button>
+            <button class="btn btn-soft" id="musicPick"><svg class="ico"><use href="#i-plus"/></svg>Thêm nhạc</button>
+            <button class="btn btn-ghost" id="musicReset" hidden><svg class="ico"><use href="#i-undo"/></svg>Nhạc mặc định</button>
+            <button class="btn btn-ghost danger" id="musicClear" hidden><svg class="ico"><use href="#i-trash"/></svg>Bỏ hết</button>
           </div>
-        </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Phụ đề bài hát</h3><span class="badge">.srt · .vtt</span></div>
-          <div class="media-row">
-            <span class="media-ico"><svg class="ico"><use href="#i-captions"/></svg></span>
-            <div class="media-text"><b id="lyricsName">Chưa có phụ đề</b><small id="lyricsMeta"></small></div>
-          </div>
-          <div class="card-actions">
-            <button class="btn btn-soft" id="lyricsPick"><svg class="ico"><use href="#i-upload"/></svg>Chọn phụ đề khác</button>
-            <button class="btn btn-soft" id="lyricsEdit"><svg class="ico"><use href="#i-edit"/></svg>Sửa lời / đồng bộ</button>
-            <button class="btn btn-ghost" id="lyricsReset" hidden><svg class="ico"><use href="#i-undo"/></svg>Mặc định</button>
-            <button class="icon-btn" id="lyricsClear" aria-label="Bỏ phụ đề" hidden><svg class="ico"><use href="#i-x"/></svg></button>
-          </div>
-          <p class="hint">File .vtt tải từ YouTube có thời điểm của từng chữ nên chữ hiện đúng lúc hát.</p>
+          <p class="hint">Chọn được nhiều bài cùng lúc. Các bài phát nối tiếp theo thứ tự trên, chuyển bài mượt; video dài hơn thì cả danh sách phát lại từ đầu.</p>
         </div>
       </section>
 
@@ -161,7 +146,7 @@
         <div class="card">
           <div class="card-head"><h3>Chủ đề</h3></div>
           <div class="select-wrap"><select class="select" id="styleSel" data-opt="style" aria-label="Chủ đề"></select></div>
-          <p class="hint">Đổi chủ đề sẽ đặt lại khung ảnh, bộ lọc, hiệu ứng, kiểu phụ đề và nhạc mặc định theo chủ đề đó.</p>
+          <p class="hint">Đổi chủ đề sẽ đặt lại khung ảnh, bộ lọc, hiệu ứng, và nhạc mặc định theo chủ đề đó (danh sách nhạc bạn tự thêm được giữ nguyên).</p>
         </div>
 
         <div class="card">
@@ -253,24 +238,6 @@
           </form>
           <button class="link-btn" id="capReset" type="button">Khôi phục danh sách mặc định của chủ đề</button>
         </div>
-
-        <div class="card">
-          <div class="card-head"><h3>Kiểu phụ đề bài hát</h3></div>
-          <div class="seg seg-4">
-            <label><input type="radio" name="lmode" value="sticker" data-opt="lyricMode"><span>Sticker</span></label>
-            <label><input type="radio" name="lmode" value="karaoke" data-opt="lyricMode"><span>Karaoke</span></label>
-            <label><input type="radio" name="lmode" value="elegant" data-opt="lyricMode"><span>Thanh lịch</span></label>
-            <label><input type="radio" name="lmode" value="off" data-opt="lyricMode"><span>Tắt</span></label>
-          </div>
-          <div class="field">
-            <span class="field-label">Vị trí</span>
-            <div class="seg">
-              <label><input type="radio" name="lpos" value="free" data-opt="lyricPos"><span>Linh hoạt</span></label>
-              <label><input type="radio" name="lpos" value="bottom" data-opt="lyricPos"><span>Dưới cùng</span></label>
-            </div>
-            <small class="hint">“Linh hoạt” đặt câu hát ở nhiều chỗ, chữ to nổi bật. “Dưới cùng” gom mỗi câu thành một dòng trên dải mờ ở đáy video để không che ảnh.</small>
-          </div>
-        </div>
       </section>
     </div>
   </aside>
@@ -328,37 +295,6 @@
   </div>
 </section>
 
-<dialog class="dialog" id="lyricsDlg" aria-labelledby="lyricsDlgTitle">
-  <form method="dialog" class="dlg-head">
-    <h3 id="lyricsDlgTitle">Sửa lời &amp; đồng bộ phụ đề</h3>
-    <button class="icon-btn" value="close" aria-label="Đóng"><svg class="ico"><use href="#i-x"/></svg></button>
-  </form>
-  <p class="hint">Mỗi dòng là một câu sẽ hiện trên video. Sửa chính tả, thêm chữ còn thiếu, ngắt dòng đúng câu hát. Sau đó chọn một trong hai cách đồng bộ:</p>
-  <textarea class="input textarea" id="lyricsText" rows="12" spellcheck="false" placeholder="Dán lời bài hát vào đây, mỗi câu một dòng"></textarea>
-  <div class="dlg-grid">
-    <div class="dlg-opt">
-      <b>Căn theo thời gian cũ</b>
-      <small>Dùng khi đã có phụ đề (kể cả phụ đề tự động sai chính tả). Mỗi chữ đã sửa nhận thời điểm của chữ gần giống nhất.</small>
-      <button class="btn btn-soft" id="alignBtn"><svg class="ico"><use href="#i-captions"/></svg>Căn lại thời gian</button>
-    </div>
-    <div class="dlg-opt">
-      <b>Gõ nhịp theo nhạc</b>
-      <small>Dùng khi chưa có phụ đề. Nhạc sẽ phát, bạn bấm nút (hoặc Space) đúng lúc bắt đầu hát mỗi dòng.</small>
-      <button class="btn btn-soft" id="tapBtn"><svg class="ico"><use href="#i-music"/></svg>Bắt đầu gõ nhịp</button>
-    </div>
-  </div>
-  <div class="tap" id="tapPanel" hidden>
-    <span class="tap-prog" id="tapProg"></span>
-    <b id="tapLine"></b>
-    <small id="tapNextLine"></small>
-    <div class="tap-row"><button class="btn btn-primary" id="tapNext">Dòng này bắt đầu</button><button class="btn btn-ghost" id="tapStop">Dừng</button></div>
-  </div>
-  <div class="dlg-foot">
-    <span class="hint">Tải file về và lưu vào <code>media/&lt;chủ đề&gt;/lyrics.vtt</code> để lần sau tự nạp.</span>
-    <button class="btn btn-primary" id="vttDownload"><svg class="ico"><use href="#i-download"/></svg>Tải file .vtt</button>
-  </div>
-</dialog>
-
 <dialog class="dialog dialog-sm" id="exportDlg" aria-labelledby="exportDlgTitle">
   <form method="dialog" class="dlg-head">
     <h3 id="exportDlgTitle">Xuất video</h3>
@@ -394,16 +330,14 @@
 <div class="toasts" id="toasts" aria-live="polite"></div>
 <input type="file" id="replaceInput" accept="image/*" hidden>
 <input type="file" id="photoInput" accept="image/*" multiple hidden>
-<input type="file" id="musicInput" accept="audio/*" hidden>
-<input type="file" id="lyricsInput" accept=".srt,.vtt" hidden>
+<input type="file" id="musicInput" accept="audio/*" multiple hidden>
 <input type="file" id="coverInput" accept="image/*" hidden>
 <input type="file" id="projectInput" accept=".json,application/json" hidden>
 
-<script src="assets/js/config.js?v=8"></script>
-<script src="assets/js/lyrics.js?v=8"></script>
-<script src="assets/js/renderer.js?v=11"></script>
-<script src="assets/js/overlay.js?v=8"></script>
+<script src="assets/js/config.js?v=9"></script>
+<script src="assets/js/renderer.js?v=12"></script>
+<script src="assets/js/overlay.js?v=9"></script>
 <script src="assets/js/mp4.js?v=1"></script>
-<script src="assets/js/app.js?v=13"></script>
+<script src="assets/js/app.js?v=14"></script>
 </body>
 </html>

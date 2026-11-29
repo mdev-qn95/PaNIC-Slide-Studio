@@ -8,7 +8,7 @@
 
 <p align="center">
   Biến một thư mục ảnh cưới, sinh nhật hay kỷ niệm gia đình thành video có chuyển cảnh,<br>
-  nhạc nền và lời bài hát chạy theo nhạc, xong trong vài phút.
+  nhạc nền nhiều bài nối tiếp, xong trong vài phút.
 </p>
 
 <p align="center">
@@ -33,7 +33,6 @@ Cho bất kỳ ai muốn có một video trình chiếu đẹp cho ngày vui mà
 - [Bộ lọc màu và kiểu khung](#bộ-lọc-màu-và-kiểu-khung)
 - [Hiệu ứng hạt](#hiệu-ứng-hạt)
 - [Nhạc nền luôn khớp với video](#nhạc-nền-luôn-khớp-với-video)
-- [Lời bài hát chạy theo nhạc](#lời-bài-hát-chạy-theo-nhạc)
 - [Chữ trên video](#chữ-trên-video)
 - [Xuất video](#xuất-video)
 - [Lưu dự án để dùng lại](#lưu-dự-án-để-dùng-lại)
@@ -91,21 +90,7 @@ Pháo giấy, bóng bay, lấp lánh, cánh hoa, trái tim, đốm sáng, bụi 
 
 ## Nhạc nền luôn khớp với video
 
-Dùng nhạc có sẵn của chủ đề, hoặc chọn bài hát của bạn. PaNIC Slide Studio tự căn thời gian từng slide để **video kết thúc đúng lúc bài hát kết thúc**, không bị cắt ngang giữa chừng. Muốn tự đặt nhịp? Tắt chế độ *Tự khớp theo độ dài nhạc* và chọn số giây cho mỗi slide.
-
-## Lời bài hát chạy theo nhạc
-
-Thêm file lời bài hát (SRT hoặc VTT) để lời hiện trên video theo đúng nhịp, sáng dần từng chữ như karaoke. Chủ đề Sinh nhật dùng kiểu chữ dán vui nhộn, chủ đề Cưới và Kỷ niệm dùng kiểu chữ viết tay thanh lịch.
-
-<p align="center"><img src="docs/screenshots/lyrics.webp" alt="Lời bài hát hiện trên video, từng chữ sáng dần theo nhạc" width="100%"></p>
-
-Không có sẵn file lời? Mở **Sửa lời / đồng bộ**:
-
-- **Căn lại thời gian**: sửa chính tả hoặc thêm chữ còn thiếu vào phụ đề có sẵn, thời gian được giữ nguyên.
-- **Gõ nhịp theo nhạc**: dán lời bài hát, cho nhạc phát và bấm đúng lúc mỗi câu bắt đầu.
-- **Tải file .vtt** về để lần sau dùng lại.
-
-<p align="center"><img src="docs/screenshots/lyrics-dlg.webp" alt="Hộp thoại sửa lời và đồng bộ phụ đề" width="100%"></p>
+Dùng nhạc có sẵn của chủ đề, hoặc thêm **một hay nhiều bài** của bạn. Các bài phát nối tiếp theo thứ tự trong danh sách (đổi thứ tự bằng nút lên/xuống), chuyển bài mượt bằng cách nhỏ dần bài trước và to dần bài sau. PaNIC Slide Studio tự căn thời gian từng slide để **video kết thúc đúng lúc danh sách nhạc kết thúc**, không bị cắt ngang giữa chừng. Muốn tự đặt nhịp? Tắt chế độ *Tự khớp theo độ dài nhạc* và chọn số giây cho mỗi slide.
 
 ## Chữ trên video
 
@@ -143,7 +128,7 @@ Chọn **Full HD 1080p** hoặc **4K Ultra HD**, **30** hoặc **60 khung hình/
 ## Bắt đầu trong ba bước
 
 1. Mở **[panic-slide-studio.vercel.app](https://panic-slide-studio.vercel.app)**, chọn chủ đề ở tab **Cài đặt**.
-2. Kéo thả ảnh vào trang, chọn ảnh bìa, bài hát và lời bài hát nếu có.
+2. Kéo thả ảnh vào trang, chọn ảnh bìa và một hoặc nhiều bài hát.
 3. Bấm ▶ để xem thử, chỉnh lại cho vừa ý, rồi bấm **Xuất video**.
 
 ## Phím tắt
